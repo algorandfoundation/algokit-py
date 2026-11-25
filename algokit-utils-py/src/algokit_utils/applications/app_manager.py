@@ -386,8 +386,8 @@ class AppManager:
         """
 
         if isinstance(box_id, (BoxReference | AlgosdkBoxReference)):
-            # algosdk stores `name` as `bytes | bytearray`; it's only a bytearray if one was passed in.
-            return box_id.app_index, cast(bytes, box_id.name)
+            # algosdk keeps a `bytearray` name as-is, so copy it to `bytes`.
+            return box_id.app_index, bytes(box_id.name)
 
         name = b""
         if isinstance(box_id, str):
