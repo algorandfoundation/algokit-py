@@ -9,7 +9,7 @@ from typing_extensions import Self
 __all__ = ["ALGORAND_MIN_TX_FEE", "AlgoAmount", "algo", "micro_algo", "transaction_fees"]
 
 
-class AlgoAmount:  # noqa: PLW1641
+class AlgoAmount:
     """Wrapper class to ensure safe, explicit conversion between µAlgo, Algo and numbers.
 
     :example:
@@ -103,6 +103,9 @@ class AlgoAmount:  # noqa: PLW1641
         else:
             raise TypeError(f"Unsupported operand type(s) for +: 'AlgoAmount' and '{type(other).__name__}'")
         return self
+
+    # Mutable, so it compares by value but can't be hashed.
+    __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, AlgoAmount):

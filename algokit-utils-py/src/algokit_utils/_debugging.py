@@ -54,9 +54,12 @@ def prepare_simulate_response_for_avm_debugger(obj: typing.Any) -> typing.Any:  
 
 
 @dataclass
-class AVMDebuggerSourceMapEntry:  # noqa: PLW1641
+class AVMDebuggerSourceMapEntry:
     location: str = field(metadata={"json": "sourcemap-location"})
     program_hash: str = field(metadata={"json": "hash"})
+
+    # Mutable, so it compares by value but can't be hashed.
+    __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, AVMDebuggerSourceMapEntry):

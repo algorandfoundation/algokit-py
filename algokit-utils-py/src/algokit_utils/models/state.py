@@ -51,9 +51,12 @@ TealTemplateParams: TypeAlias = Mapping[str, str | int | bytes] | dict[str, str 
 BoxIdentifier: TypeAlias = str | bytes | AccountTransactionSigner
 
 
-class BoxReference(AlgosdkBoxReference):  # noqa: PLW1641
+class BoxReference(AlgosdkBoxReference):
     def __init__(self, app_id: int, name: bytes | str):
         super().__init__(app_index=app_id, name=self._b64_decode(name))
+
+    # Mutable, so it compares by value but can't be hashed.
+    __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, (BoxReference | AlgosdkBoxReference)):
