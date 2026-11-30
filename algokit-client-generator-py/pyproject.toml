@@ -8,7 +8,7 @@ authors = [
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<4"
 dependencies = [
     "algokit-utils>=4.0.1,<5",
 ]
@@ -107,8 +107,8 @@ lint.ignore = [
 ]
 # Exclude a variety of commonly ignored directories.
 extend-exclude = ["docs"]
-# Assume Python 3.10.
-target-version = "py310"
+# Assume Python 3.11.
+target-version = "py311"
 
 [tool.ruff.lint.per-file-ignores]
 "src/algokit_client_generator/generator.py" = ["ARG001"]
@@ -126,7 +126,7 @@ pythonpath = ["src", "tests"]
 [tool.mypy]
 files = ["src", "tests"]
 exclude = ["dist"]
-python_version = "3.10"
+python_version = "3.11"
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unused_configs = true

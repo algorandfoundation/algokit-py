@@ -2,7 +2,7 @@ import base64
 import hashlib
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
-from typing import Any, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 import msgpack  # type: ignore[import-untyped]
 from algosdk.transaction import (
@@ -16,7 +16,6 @@ from algosdk.transaction import (
     SuggestedParams,
     Transaction,
 )
-from typing_extensions import NotRequired
 
 from .types.block import (
     Block,

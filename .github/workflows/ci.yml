@@ -39,8 +39,6 @@ jobs:
         run: uv run --no-project --python 3.12 --with packaging python .github/scripts/workspace_deps.py check
 
       # Audits every package and dev dependency in the workspace at once.
-      # Python 3.12 rather than 3.10, because filelock's fixes need 3.11+ and
-      # Python 3.10 keeps the vulnerable 3.x (see the root `pyproject.toml`).
       # If a vulnerability is found in a dev dependency without an available
       # fix, it can be temporarily ignored with `--ignore-vuln <id>`.
       - name: Audit with pip-audit
@@ -58,16 +56,14 @@ jobs:
       matrix:
         include:
           - package: algokit-utils-py
-            python: "3.10"
+            python: "3.11"
             docstrings: true
-          - package: algokit-client-generator-py
-            python: "3.10"
           - package: algokit-client-generator-py
             python: "3.11"
           - package: algokit-client-generator-py
             python: "3.12"
           - package: algokit-subscriber-py
-            python: "3.10"
+            python: "3.11"
             docstrings: true
     defaults:
       run:
@@ -104,22 +100,16 @@ jobs:
       matrix:
         include:
           - package: algokit-utils-py
-            python: "3.10"
-            pytest-args: -n auto
-            coverage-comment: true
-          - package: algokit-utils-py
             python: "3.11"
             pytest-args: -n auto
+            coverage-comment: true
           - package: algokit-utils-py
             python: "3.12"
             pytest-args: -n auto
           - package: algokit-client-generator-py
-            python: "3.10"
-            pytest-args: -n auto
-            coverage-comment: true
-          - package: algokit-client-generator-py
             python: "3.11"
             pytest-args: -n auto
+            coverage-comment: true
           - package: algokit-client-generator-py
             python: "3.12"
             pytest-args: -n auto
@@ -127,17 +117,15 @@ jobs:
           # algokit-utils, but the published package allows any version in its
           # range. This also tests it against the lowest one, from PyPI.
           - package: algokit-client-generator-py
-            python: "3.10"
+            python: "3.11"
             pytest-args: -n auto
             utils-floor: true
           # Subscriber's tests run serially (no pytest-xdist): they are
           # live-LocalNet integration tests with round-based assertions and are
           # not parallel-safe.
           - package: algokit-subscriber-py
-            python: "3.10"
-            coverage-comment: true
-          - package: algokit-subscriber-py
             python: "3.11"
+            coverage-comment: true
           - package: algokit-subscriber-py
             python: "3.12"
           - package: algokit-subscriber-py

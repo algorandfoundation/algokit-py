@@ -13,7 +13,7 @@ This monorepo contains the core Python libraries and tools for [AlgoKit](https:/
 ## Requirements
 
 - **[uv](https://docs.astral.sh/uv/)**: the packages are members of one uv workspace with a single root `uv.lock`
-- **Python**: `>=3.10`
+- **Python**: `>=3.11`
 - **[AlgoKit CLI](https://github.com/algorandfoundation/algokit-cli)**: required to run LocalNet for integration tests (`algokit localnet start`)
 - **Node.js and pnpm**: only to build the docs sites
 

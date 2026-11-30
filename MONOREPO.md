@@ -42,13 +42,13 @@ To add a dev dependency, add its name to the package's dev group and its version
 
 | Job | `algokit-utils-py` | `algokit-client-generator-py` | `algokit-subscriber-py` |
 | --- | --- | --- | --- |
-| `check`: ruff format and lint, mypy | 3.10, with the docstring check | 3.10, 3.11, 3.12 | 3.10, with the docstring check |
-| `test`: pytest against LocalNet, then `uv build` | 3.10, 3.11, 3.12 | 3.10, 3.11, 3.12 | 3.10 to 3.14, run serially |
+| `check`: ruff format and lint, mypy | 3.11, with the docstring check | 3.11, 3.12 | 3.11, with the docstring check |
+| `test`: pytest against LocalNet, then `uv build` | 3.11, 3.12 | 3.11, 3.12 | 3.11 to 3.14, run serially |
 | `docs`: build the docs site | yes | (no site) | yes |
 
-A separate `audit` job checks that `uv.lock` is up to date (`uv lock --check`) and runs pip-audit once over the whole workspace (`uv sync --all-packages`). It uses Python 3.12: filelock's current advisories are only fixed in 4.x, which needs Python 3.11, so Python 3.10 environments keep filelock 3.x. filelock is a dev-only dependency of pip-audit. The `audit` job also runs `.github/scripts/workspace_deps.py check` (see [Development](#development)), which `release-package` runs again after bumping a version, so a release whose version a dependent's range excludes fails before anything is pushed.
+A separate `audit` job checks that `uv.lock` is up to date (`uv lock --check`) and runs pip-audit once over the whole workspace (`uv sync --all-packages`). It uses Python 3.12. The `audit` job also runs `.github/scripts/workspace_deps.py check` (see [Development](#development)), which `release-package` runs again after bumping a version, so a release whose version a dependent's range excludes fails before anything is pushed.
 
-The `test` job runs client-generator a second time on Python 3.10 with the lowest `algokit-utils` its published range allows, installed from PyPI over the workspace's (`uv pip install`, then `uv run` with `UV_NO_SYNC`).
+The `test` job runs client-generator a second time on Python 3.11 with the lowest `algokit-utils` its published range allows, installed from PyPI over the workspace's (`uv pip install`, then `uv run` with `UV_NO_SYNC`).
 
 The pytest coverage comment is posted once per package, from the lowest Python version, with the package name as its title.
 
@@ -200,7 +200,7 @@ utils' `uv.lock` recorded its version as `4.2.4b2`, since python-semantic-releas
 
 The packages previously had their own `uv.lock` files, and shared tools had drifted apart (for example ruff 0.11 to 0.15, and mypy 1.20 to 2.1). They're now one uv workspace (see [Development](#development)):
 
-- **Python 3.10 for subscriber**: a workspace has one `requires-python`, the intersection of its members', so subscriber's `>=3.12` would have stopped utils and client-generator testing on 3.10 and 3.11. Subscriber only needed 3.12 for two helpers in `utils.py` that used type parameter syntax, now `TypeVar`s, and for its generated test client, whose generics ruff had rewritten to that syntax when it targeted 3.12. Subscriber now supports Python 3.10 and 3.11 (with a changelog fragment), and CI tests it on 3.10 to 3.14.
+- **Python 3.10 for subscriber**: a workspace has one `requires-python`, the intersection of its members', so subscriber's `>=3.12` would have stopped utils and client-generator testing on 3.11. Subscriber only needed 3.12 for two helpers in `utils.py` that used type parameter syntax, now `TypeVar`s, and for its generated test client, whose generics ruff had rewritten to that syntax when it targeted 3.12. Subscriber now supports Python 3.11 (with a changelog fragment), and CI tests it on 3.11 to 3.14.
 - **Lockfiles**: the per-package `uv.lock` files were replaced by the root `uv.lock`. It was resolved fresh, so dependencies moved to the newest versions their ranges allow (for example `py-algorand-sdk` 2.11.1 to 2.12.0 and `pytest` 9.0.3 to 9.2.0).
 - **Shared dev dependencies** were aligned on the newest version any package used, and moved into the root constraints: ruff 0.15, mypy 2.1, pytest-cov 7, poethepoet 0.46 and pip-audit 2.10 (utils was on ruff 0.11, mypy 1.20, pytest-cov 6 and poethepoet 0.34; client-generator on ruff 0.12). Single-package dev dependencies kept their existing ranges.
 - **`workspace = true` links**: client-generator and subscriber previously installed `algokit-utils` 4.2.3 from PyPI for development. They now use the workspace's `algokit-utils`.
@@ -210,7 +210,7 @@ Things that broke and how they were fixed:
 - **ruff 0.15** (utils and client-generator) flagged existing code. The findings were suppressed with `# noqa` comments (`ruff check --add-noqa`) rather than fixed, since most would change public signatures (see [TODO](#todo)). The three `PLW1641` findings (`__eq__` without `__hash__`) were fixed afterwards: `AlgoAmount`, `BoxReference` and `AVMDebuggerSourceMapEntry` are mutable and were already unhashable, since defining `__eq__` sets `__hash__` to `None`, so they now set `__hash__ = None` explicitly. Two signatures in utils' `_legacy_v2` were reformatted so the comments sit on the flagged lines.
 - **mypy 2** (utils): `AppManager.get_box_reference` returns algosdk's `BoxReference.name`, which mypy now infers as `bytes | bytearray`, since algosdk keeps a `bytearray` name as-is. It's now converted with `bytes()` to match the annotation (with a changelog fragment).
 - **pre-commit and virtualenv**: pip-audit flagged virtualenv, which pre-commit depends on. The fixed version needs `packaging>=26.3`, but client-generator's `puyapy` dev dependency requires `packaging<25`, so the workspace can't resolve both. pre-commit only runs hooks that call `uv run` themselves, so it was removed from the dev dependencies and runs with `uvx pre-commit` instead.
-- **setuptools and filelock**: pip-audit flagged setuptools 83, which the `<84` pins kept, and filelock 3.x. setuptools moved to 84. filelock's fixes need Python 3.11, so the constraint is split by Python version, and CI's audit runs on 3.12 (see [CI](#ci)). These advisories also affect the source repositories' locks; the untouched client-generator lock fails pip-audit on virtualenv the same way.
+- **setuptools and filelock**: pip-audit flagged setuptools 83, which the `<84` pins kept, and filelock 3.x. setuptools moved to 84. filelock moved to 4.x, which needs Python 3.11. These advisories also affect the source repositories' locks; the untouched client-generator lock fails pip-audit on virtualenv the same way.
 - **Builds**: `uv build` in a workspace member writes to the root `dist/`, so CI and releases build with `--out-dir dist`. The root `dist/` is also in `.gitignore`.
 - **Dependabot** updates the one workspace at `/` with the `uv` ecosystem, rather than each package with `pip`.
 

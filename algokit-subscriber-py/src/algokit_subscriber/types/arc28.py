@@ -1,7 +1,5 @@
 from collections.abc import Callable
-from typing import Any, TypedDict
-
-from typing_extensions import NotRequired
+from typing import Any, NotRequired, TypedDict
 
 from .indexer import TransactionResult
 

@@ -1,7 +1,5 @@
 from enum import Enum
-from typing import Any, TypedDict
-
-from typing_extensions import NotRequired
+from typing import Any, NotRequired, TypedDict
 
 # TODO: Typing
 TealKeyValue = dict[str, Any]
