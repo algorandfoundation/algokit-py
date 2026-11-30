@@ -3,7 +3,6 @@ import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import remarkGithubAlerts from "remark-github-alerts";
 import sidebar from "./sidebar.config.json";
-import remarkRebaseLinks from "./plugins/remark-rebase-links.mjs";
 
 // The combined GitHub Pages deployment sets DOCS_SITE and DOCS_BASE to serve this site under a sub-path.
 const base = process.env.DOCS_BASE || "/algokit-utils-py/";
@@ -14,7 +13,7 @@ export default defineConfig({
   base,
   trailingSlash: "always",
   markdown: {
-    remarkPlugins: [remarkGithubAlerts, [remarkRebaseLinks, { from: "/algokit-utils-py/", to: base }]],
+    remarkPlugins: [remarkGithubAlerts],
   },
   integrations: [
     starlight({

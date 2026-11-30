@@ -42,9 +42,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
 
       # Built without DOCS_BASE, so the site uses its standalone base path
-      # (e.g. `/algokit-utils-py/`). The hand-written pages link with that
-      # prefix too, and the DevPortal rewrites links starting with the
-      # manifest's `base`.
+      # (e.g. `/algokit-utils-py/`).
       - name: Build docs
         uses: ./.github/actions/build-docs
         with:

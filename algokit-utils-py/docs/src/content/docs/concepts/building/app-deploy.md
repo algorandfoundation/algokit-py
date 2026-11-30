@@ -29,7 +29,7 @@ Namely, it described the concept of a smart contract development lifecycle:
    1. **Validate** the deployed app via automated testing of the smart contracts to provide confidence in their correctness
    2. **Call** deployed smart contract with runtime parameters to utilise it
 
-![App deployment lifecycle](/algokit-utils-py/images/lifecycle.jpg)
+<img src="../../../images/lifecycle.jpg" alt="App deployment lifecycle" />
 
 The App deployment capability provided by AlgoKit Utils helps implement **#2 Deployment**.
 

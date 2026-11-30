@@ -869,7 +869,9 @@ def prepare_group_for_sending(  # noqa: C901, PLR0912, PLR0915
         atc,
         algod,
         populate_app_call_resources=(
-            populate_app_call_resources if populate_app_call_resources is not None else config.populate_app_call_resource
+            populate_app_call_resources
+            if populate_app_call_resources is not None
+            else config.populate_app_call_resource
         ),
         cover_app_call_inner_transaction_fees=cover_app_call_inner_transaction_fees,
         additional_atc_context=additional_atc_context,

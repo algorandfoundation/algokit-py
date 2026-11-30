@@ -3,8 +3,8 @@
 # Every package shares the single root `uv.lock`, so each dependency resolves to
 # one version across the workspace.
 #
-# Dev dependency versions are defined once, in `constraint-dependencies` below,
-# like a pnpm catalog: each package lists its dev dependencies in its
+# Dev dependency versions are defined once, in `constraint-dependencies` below:
+# each package lists its dev dependencies in its
 # `[dependency-groups]` by name only. Constraints only limit versions, so a
 # package still needs to list a dev dependency to install it.
 #
