@@ -670,8 +670,9 @@ def _encode_lease(lease: str | bytes | None) -> bytes | None:
 def _get_group_execution_info(  # noqa: C901
     atc: AtomicTransactionComposer,
     algod: AlgodClient,
-    populate_app_call_resources: bool | None = None,  # noqa: FBT001
-    cover_app_call_inner_transaction_fees: bool | None = None,  # noqa: FBT001
+    *,
+    populate_app_call_resources: bool | None = None,
+    cover_app_call_inner_transaction_fees: bool | None = None,
     additional_atc_context: AdditionalAtcContext | None = None,
 ) -> ExecutionInfo:
     # Create simulation request
@@ -867,9 +868,11 @@ def prepare_group_for_sending(  # noqa: C901, PLR0912, PLR0915
     execution_info = _get_group_execution_info(
         atc,
         algod,
-        populate_app_call_resources if populate_app_call_resources is not None else config.populate_app_call_resource,
-        cover_app_call_inner_transaction_fees,
-        additional_atc_context,
+        populate_app_call_resources=(
+            populate_app_call_resources if populate_app_call_resources is not None else config.populate_app_call_resource
+        ),
+        cover_app_call_inner_transaction_fees=cover_app_call_inner_transaction_fees,
+        additional_atc_context=additional_atc_context,
     )
     max_fees = additional_atc_context.max_fees if additional_atc_context else None
 
