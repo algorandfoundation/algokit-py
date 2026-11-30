@@ -33,7 +33,9 @@ def load(path: Path) -> dict:
 def members() -> dict[str, tuple[str, dict]]:
     """Map each member's canonical name to its directory and `[project]` table."""
     result = {}
-    for directory in load(ROOT / "pyproject.toml")["tool"]["uv"]["workspace"]["members"]:
+    for directory in load(ROOT / "pyproject.toml")["tool"]["uv"]["workspace"][
+        "members"
+    ]:
         project = load(ROOT / directory / "pyproject.toml")["project"]
         result[canonicalize_name(project["name"])] = (directory, project)
     return result
@@ -77,13 +79,19 @@ def floor(package_dir: str, dep_name: str) -> int:
         for req in published_requirements(project):
             if canonicalize_name(req.name) != canonicalize_name(dep_name):
                 continue
-            bounds = [Version(s.version) for s in req.specifier if s.operator in (">=", "==", "~=", "===")]
+            bounds = [
+                Version(s.version)
+                for s in req.specifier
+                if s.operator in (">=", "==", "~=", "===")
+            ]
             if not bounds:
                 print(f"`{req}` in {directory} has no lower bound", file=sys.stderr)
                 return 1
             print(max(bounds))
             return 0
-        print(f"{directory} has no published requirement on {dep_name}", file=sys.stderr)
+        print(
+            f"{directory} has no published requirement on {dep_name}", file=sys.stderr
+        )
         return 1
     print(f"{package_dir} is not a workspace member", file=sys.stderr)
     return 1

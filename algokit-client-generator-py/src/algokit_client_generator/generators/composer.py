@@ -118,9 +118,7 @@ def {operation}(self) -> "{class_name}":
         ):
             continue
 
-        method_params, _ = _generate_common_method_params(
-            context, method, PropertyType.PARAMS, operation=operation
-        )
+        method_params, _ = _generate_common_method_params(context, method, PropertyType.PARAMS, operation=operation)
         method_params = method_params.rsplit(" ->", 1)[0]
 
         method_params += f' -> "{context.contract_name}Composer":'
