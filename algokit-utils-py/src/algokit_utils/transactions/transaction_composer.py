@@ -1387,7 +1387,7 @@ class TransactionComposer:
         self._txns: list[TransactionWithSigner | TxnParams | AtomicTransactionComposer] = []
         self._atc: AtomicTransactionComposer = AtomicTransactionComposer()
         self._algod: AlgodClient = algod
-        self._default_get_send_params = lambda: self._algod.suggested_params()  # noqa: PLW0108
+        self._default_get_send_params = self._algod.suggested_params
         self._get_suggested_params = get_suggested_params or self._default_get_send_params
         self._get_signer: Callable[[str], TransactionSigner] = get_signer
         self._default_validity_window: int = default_validity_window or 10
@@ -2305,7 +2305,7 @@ class TransactionComposer:
             method_atc.add_method_call(**x)
             return method_atc.build_group()[-1].txn
 
-        result = self._common_txn_build_step(lambda x: _add_method_call_and_return_txn(x), params, txn_params)  # noqa: PLW0108
+        result = self._common_txn_build_step(_add_method_call_and_return_txn, params, txn_params)
 
         build_atc_resp = self._build_atc(method_atc)
         response = []

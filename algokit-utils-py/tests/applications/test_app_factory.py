@@ -653,7 +653,7 @@ def test_bare_create_abi_delete(
     factory_bare_create_abi_delete: AppFactory,
 ) -> None:
     factory = factory_bare_create_abi_delete
-    app_client, _ = factory.send.bare.create(  # noqa: RUF059
+    factory.send.bare.create(
         compilation_params={
             "deploy_time_params": {
                 "GREETING": "Hello, World!",
