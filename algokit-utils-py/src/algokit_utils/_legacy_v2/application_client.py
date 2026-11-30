@@ -837,8 +837,9 @@ class ApplicationClient:
     def _get_app_deploy_metadata(
         self,
         version: str | None,
-        allow_update: bool | None,  # noqa: FBT001
-        allow_delete: bool | None,  # noqa: FBT001
+        *,
+        allow_update: bool | None,
+        allow_delete: bool | None,
     ) -> au_deploy.AppDeployMetaData:
         updatable = (
             allow_update
