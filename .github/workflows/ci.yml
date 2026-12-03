@@ -58,13 +58,35 @@ jobs:
           - package: algokit-utils-py
             python: "3.11"
             docstrings: true
+          - package: algokit-utils-py
+            python: "3.12"
+          - package: algokit-utils-py
+            python: "3.13"
+          - package: algokit-utils-py
+            python: "3.14"
+          - package: algokit-utils-py
+            python: "3.15"
           - package: algokit-client-generator-py
             python: "3.11"
           - package: algokit-client-generator-py
             python: "3.12"
+          - package: algokit-client-generator-py
+            python: "3.13"
+          - package: algokit-client-generator-py
+            python: "3.14"
+          - package: algokit-client-generator-py
+            python: "3.15"
           - package: algokit-subscriber-py
             python: "3.11"
             docstrings: true
+          - package: algokit-subscriber-py
+            python: "3.12"
+          - package: algokit-subscriber-py
+            python: "3.13"
+          - package: algokit-subscriber-py
+            python: "3.14"
+          - package: algokit-subscriber-py
+            python: "3.15"
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -106,12 +128,30 @@ jobs:
           - package: algokit-utils-py
             python: "3.12"
             pytest-args: -n auto
+          - package: algokit-utils-py
+            python: "3.13"
+            pytest-args: -n auto
+          - package: algokit-utils-py
+            python: "3.14"
+            pytest-args: -n auto
+          - package: algokit-utils-py
+            python: "3.15"
+            pytest-args: -n auto
           - package: algokit-client-generator-py
             python: "3.11"
             pytest-args: -n auto
             coverage-comment: true
           - package: algokit-client-generator-py
             python: "3.12"
+            pytest-args: -n auto
+          - package: algokit-client-generator-py
+            python: "3.13"
+            pytest-args: -n auto
+          - package: algokit-client-generator-py
+            python: "3.14"
+            pytest-args: -n auto
+          - package: algokit-client-generator-py
+            python: "3.15"
             pytest-args: -n auto
           # The workspace tests client-generator against the workspace's
           # algokit-utils, but the published package allows any version in its
@@ -132,6 +172,8 @@ jobs:
             python: "3.13"
           - package: algokit-subscriber-py
             python: "3.14"
+          - package: algokit-subscriber-py
+            python: "3.15"
     defaults:
       run:
         working-directory: ${{ matrix.package }}
