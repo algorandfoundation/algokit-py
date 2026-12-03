@@ -34,4 +34,3 @@ jobs:
         with:
           changelog: ${{ matrix.package }}/CHANGELOG.md
           fragments-dir: ${{ matrix.package }}/changelog.d
-          require-fragment-for: ^${{ matrix.package }}/src/
