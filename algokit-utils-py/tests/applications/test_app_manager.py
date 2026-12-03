@@ -1,4 +1,5 @@
 import pytest
+from algosdk.box_reference import BoxReference as AlgosdkBoxReference
 
 from algokit_utils.algorand import AlgorandClient
 from algokit_utils.applications.app_manager import AppManager
@@ -85,3 +86,15 @@ pushbytes "b64 //8="     // pushbytes "b64 //8="
 """
     result = AppManager.strip_teal_comments(program)
     check_output_stability(result)
+
+
+def test_get_box_reference_copies_bytearray_name() -> None:
+    name = bytearray(b"box")
+    box_ref = AlgosdkBoxReference(app_index=123, name=name)
+
+    app_id, box_name = AppManager.get_box_reference(box_ref)
+    name[0:3] = b"new"
+
+    assert app_id == 123
+    assert type(box_name) is bytes
+    assert box_name == b"box"

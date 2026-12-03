@@ -3,7 +3,7 @@ import json
 import logging
 import typing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from algosdk.atomic_transaction_composer import (
@@ -57,6 +57,9 @@ def prepare_simulate_response_for_avm_debugger(obj: typing.Any) -> typing.Any:  
 class AVMDebuggerSourceMapEntry:
     location: str = field(metadata={"json": "sourcemap-location"})
     program_hash: str = field(metadata={"json": "hash"})
+
+    # Mutable, so it compares by value but can't be hashed.
+    __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, AVMDebuggerSourceMapEntry):
@@ -231,9 +234,9 @@ def persist_sourcemaps(
 def simulate_response(
     atc: AtomicTransactionComposer,
     algod_client: "AlgodClient",
-    allow_more_logs: bool | None = None,
-    allow_empty_signatures: bool | None = None,
-    allow_unnamed_resources: bool | None = None,
+    allow_more_logs: bool | None = None,  # noqa: FBT001
+    allow_empty_signatures: bool | None = None,  # noqa: FBT001
+    allow_unnamed_resources: bool | None = None,  # noqa: FBT001
     extra_opcode_budget: int | None = None,
     exec_trace_config: SimulateTraceConfig | None = None,
     simulation_round: int | None = None,
@@ -265,9 +268,9 @@ def simulate_and_persist_response(
     project_root: Path,
     algod_client: "AlgodClient",
     buffer_size_mb: float = 256,
-    allow_more_logs: bool | None = None,
-    allow_empty_signatures: bool | None = None,
-    allow_unnamed_resources: bool | None = None,
+    allow_more_logs: bool | None = None,  # noqa: FBT001
+    allow_empty_signatures: bool | None = None,  # noqa: FBT001
+    allow_unnamed_resources: bool | None = None,  # noqa: FBT001
     extra_opcode_budget: int | None = None,
     exec_trace_config: SimulateTraceConfig | None = None,
     simulation_round: int | None = None,
@@ -319,7 +322,7 @@ def simulate_and_persist_response(
     txn_types_str = "_".join([f"{count}{txn_type}" for txn_type, count in txn_types_count.items()])
 
     last_round = response.simulate_response["last-round"]
-    timestamp = datetime.now(tz=timezone.utc).strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(tz=UTC).strftime("%Y%m%d_%H%M%S")
     output_file = project_root / DEBUG_TRACES_DIR / f"{timestamp}_lr{last_round}_{txn_types_str}{TRACES_FILE_EXT}"
 
     output_file.parent.mkdir(parents=True, exist_ok=True)

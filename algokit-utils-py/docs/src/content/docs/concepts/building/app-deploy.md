@@ -9,7 +9,7 @@ It's optional to use this functionality, since you can construct your own deploy
 
 App deployment is a higher-order use case capability provided by AlgoKit Utils that builds on top of the core capabilities, particularly [App management](../app/).
 
-To see some usage examples check out the [automated tests](https://github.com/algorandfoundation/algokit-utils-py/blob/main/tests/test_deploy_scenarios.py).
+To see some usage examples check out the [automated tests](https://github.com/algorandfoundation/algokit-py/blob/main/algokit-utils-py/legacy_v2_tests/test_deploy_scenarios.py).
 
 ## Smart contract development lifecycle
 
@@ -29,7 +29,7 @@ Namely, it described the concept of a smart contract development lifecycle:
    1. **Validate** the deployed app via automated testing of the smart contracts to provide confidence in their correctness
    2. **Call** deployed smart contract with runtime parameters to utilise it
 
-![App deployment lifecycle](/algokit-utils-py/images/lifecycle.jpg)
+<img src="../../../images/lifecycle.jpg" alt="App deployment lifecycle" />
 
 The App deployment capability provided by AlgoKit Utils helps implement **#2 Deployment**.
 

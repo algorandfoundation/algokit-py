@@ -2,12 +2,11 @@ import base64
 import dataclasses
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Self, TypeVar
 
 from algosdk.atomic_transaction_composer import TransactionSigner
 from algosdk.source_map import SourceMap
 from algosdk.transaction import OnComplete, Transaction
-from typing_extensions import Self
 
 from algokit_utils._legacy_v2.application_specification import ApplicationSpecification
 from algokit_utils.algorand import AlgorandClient
@@ -917,7 +916,7 @@ class AppFactory:
         app_name: str,
         default_sender: str | None = None,
         default_signer: TransactionSigner | None = None,
-        ignore_cache: bool | None = None,
+        ignore_cache: bool | None = None,  # noqa: FBT001
         app_lookup_cache: ApplicationLookup | None = None,
         approval_source_map: SourceMap | None = None,
         clear_source_map: SourceMap | None = None,

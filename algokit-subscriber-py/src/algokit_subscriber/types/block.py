@@ -1,7 +1,6 @@
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from algosdk.transaction import Transaction
-from typing_extensions import NotRequired  # noqa: UP035
 
 
 class BlockValueDelta(TypedDict):

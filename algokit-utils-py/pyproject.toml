@@ -7,7 +7,7 @@ authors = [
 ]
 license = "MIT"
 readme = "README.md"
-requires-python = ">=3.10,<4"
+requires-python = ">=3.11,<4"
 dependencies = [
   "py-algorand-sdk>=2.11.0,<3",
   "httpx>=0.23.1,<=0.28.1",
@@ -17,32 +17,25 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-  "pytest>=9.0.3,<10",
-  "ruff>=0.1.6,<=0.11.8",
-  "pip-audit>=2.5.6,<3",
-  "pip>=26.1.2,<27",        # patched version; pulled transitively via pip-audit (pip-api)
-  "pygments>=2.20.0,<3",    # direct dev dep to keep pip-audit off a vulnerable version
-  "requests>=2.33.0,<3",    # direct dev dep to keep pip-audit off a vulnerable version
-  "filelock>=3.20.1,<4",    # direct dev dep to keep pip-audit off a vulnerable version
-  "gitpython>=3.1.58,<4",   # direct dev dep to keep pip-audit off a vulnerable version
-  "pytest-mock>=3.14,<4",
-  "mypy>=1.5.1,<2",
-  "python-semantic-release>=10,<11",
-  "pytest-cov>=6,<7",
-  "pre-commit>=3.4.0,<4",
-  "python-dotenv>=1.0.0,<2",
-  "sphinx>=8.0.0,<9",
-  "poethepoet>=0.19,<0.35",
-  "pytest-httpx>=0.36.0,<0.37",
-  "pytest-xdist>=3.6.1,<4",
-  "linkify-it-py>=2.0.3,<3",
-  "setuptools>=83.0.0,<84",
-  "click>=8.3.3,<9",
-  "pydoclint>=0.6.0,<0.7",
-  "pytest-sugar>=1.0.0,<2",
-  "types-deprecated>=1.2.15.20241117,<2",
-  "sphinx-autoapi>=3.4.0,<4",
-  "sphinx-markdown-builder>=0.6.8,<0.7",
+    "pytest",
+    "ruff",
+    "pip-audit",
+    "pytest-mock",
+    "mypy",
+    "pytest-cov",
+    "python-dotenv",
+    "sphinx",
+    "poethepoet",
+    "pytest-httpx",
+    "pytest-xdist",
+    "linkify-it-py",
+    "setuptools",
+    "click",
+    "pydoclint",
+    "pytest-sugar",
+    "types-deprecated",
+    "sphinx-autoapi",
+    "sphinx-markdown-builder",
 ]
 
 [build-system]
@@ -122,8 +115,8 @@ extend-exclude = [
   ".ruff_cache",
   "tests/artifacts",
 ]
-# Assume Python 3.10.
-target-version = "py310"
+# Assume Python 3.11.
+target-version = "py311"
 
 [tool.ruff.lint.pylint]
 max-args = 10
@@ -140,6 +133,7 @@ suppress-none-returning = true
 "tests/**/*" = ["PLR2004"]  
 "src/algokit_utils/__init__.py" = ["I001", "RUF022"]  # Ignore import sorting for __init__.py
 "docs/api_build.py" = ["T201", "C901"]  # CLI build script: prints are intentional, complexity acceptable
+"src/algokit_utils/applications/app_spec/arc56.py" = ["UP042"]  # StrEnum would change str() of these public enums
 
 [tool.poe.tasks]
 docs-api = "python docs/api_build.py"
@@ -159,7 +153,7 @@ filterwarnings = [
 [tool.mypy]
 files = ["src", "tests"]
 exclude = ["dist", "tests/artifacts", "src/algokit_utils/_legacy_v2"]
-python_version = "3.10"
+python_version = "3.11"
 warn_unused_ignores = true
 warn_redundant_casts = true
 warn_unused_configs = true
@@ -182,35 +176,3 @@ disallow_untyped_calls = false
 [[tool.mypy.overrides]]
 module = ["tests.transactions.test_transaction_composer"]
 disable_error_code = ["call-overload", "union-attr"]
-
-[tool.semantic_release]
-version_toml = ["pyproject.toml:project.version"]
-build_command = "uv build"
-major_on_zero = true
-commit_message = "{version}\n\nskip-checks: true"
-tag_format = "v{version}"
-
-[tool.semantic_release.branches.main]
-match = "main"
-prerelease_token = "beta"
-prerelease = false
-
-[tool.semantic_release.commit_parser_options]
-allowed_tags = [
-  "build",
-  "chore",
-  "ci",
-  "docs",
-  "feat",
-  "fix",
-  "perf",
-  "style",
-  "refactor",
-  "test",
-]
-minor_tags = ["feat"]
-patch_tags = ["fix", "perf", "build", "chore", "refactor"]
-
-[tool.semantic_release.remote]
-type = "github"
-token = { env = "GH_TOKEN" }
