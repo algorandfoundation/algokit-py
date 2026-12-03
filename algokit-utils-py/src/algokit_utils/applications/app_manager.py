@@ -371,7 +371,7 @@ class AppManager:
         return [self.get_box_value_from_abi_type(app_id, box_name, abi_type) for box_name in box_names]
 
     @staticmethod
-    def get_box_reference(box_id: BoxIdentifier | BoxReference) -> tuple[int, bytes]:
+    def get_box_reference(box_id: BoxIdentifier | BoxReference | AlgosdkBoxReference) -> tuple[int, bytes]:
         """Get standardized box reference from various identifier types.
 
         :param box_id: The box identifier
