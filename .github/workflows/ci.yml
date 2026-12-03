@@ -22,8 +22,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
 
+      # The setup action runs `uv sync`, which would otherwise regenerate a
+      # stale uv.lock and let the check below pass against the new one.
       - name: Set up Python environment
         uses: algorandfoundation/algokit-shared-config/.github/actions/setup-algokit-python@main
+        env:
+          UV_LOCKED: "true"
         with:
           python-version: "3.12"
           install-algokit: "false"
