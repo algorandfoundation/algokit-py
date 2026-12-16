@@ -136,7 +136,7 @@ dev = [
 
 [[package]]
 name = "algokit-utils"
-version = "4.3.0b1"
+version = "4.2.4b4"
 source = { editable = "algokit-utils-py" }
 dependencies = [
     { name = "httpx" },
