@@ -88,12 +88,8 @@ pushbytes "b64 //8="     // pushbytes "b64 //8="
     check_output_stability(result)
 
 
-def test_get_box_reference_copies_bytearray_name() -> None:
-    name = bytearray(b"box")
-    box_ref = AlgosdkBoxReference(app_index=123, name=name)
-
-    app_id, box_name = AppManager.get_box_reference(box_ref)
-    name[0:3] = b"new"
+def test_get_box_reference_converts_bytearray_name_to_bytes() -> None:
+    app_id, box_name = AppManager.get_box_reference(AlgosdkBoxReference(app_index=123, name=bytearray(b"box")))
 
     assert app_id == 123
     assert type(box_name) is bytes
