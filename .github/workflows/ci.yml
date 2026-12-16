@@ -118,8 +118,42 @@ jobs:
         if: matrix.docstrings
         run: uv run poe docstrings-check
 
+  # Every test job starts a LocalNet, which pulls its images anonymously from
+  # Docker Hub. Pulling them once per job hits Docker Hub's rate limit (429), so
+  # this job pulls them once and shares them with the test jobs as an artifact.
+  # The test jobs load them, so `docker compose up` finds them locally and doesn't
+  # pull. The image list comes from the compose file that algokit writes, so it
+  # stays in step with the algokit version.
+  localnet-images:
+    name: Pull LocalNet images
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+
+      - name: Pull and save LocalNet images
+        run: |
+          set -euo pipefail
+          uvx algokit localnet start
+          uvx algokit localnet stop
+          images="$(docker compose --file ~/.config/algokit/sandbox/docker-compose.yml config --images)"
+          echo "Saving: ${images//$'\n'/ }"
+          # shellcheck disable=SC2086 # images is intentionally split
+          docker save $images | gzip -1 > "$RUNNER_TEMP/localnet-images.tar.gz"
+
+      - name: Upload LocalNet images
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        with:
+          name: localnet-images
+          path: ${{ runner.temp }}/localnet-images.tar.gz
+          compression-level: 0 # already gzipped
+          retention-days: 1
+
   test:
     name: Test ${{ matrix.package }} (Python ${{ matrix.python }})${{ matrix.utils-floor && ', lowest algokit-utils' || '' }}
+    needs: localnet-images
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -201,6 +235,15 @@ jobs:
           floor="$(uv run --no-project --python 3.12 --with packaging python ../.github/scripts/workspace_deps.py floor "${{ matrix.package }}" algokit-utils)"
           echo "Testing against algokit-utils==${floor}"
           uv pip install "algokit-utils==${floor}"
+
+      - name: Download LocalNet images
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: localnet-images
+          path: ${{ runner.temp }}/localnet-images
+
+      - name: Load LocalNet images
+        run: docker load --input "$RUNNER_TEMP/localnet-images/localnet-images.tar.gz"
 
       - name: pytest + coverage
         env:
