@@ -7,7 +7,7 @@ def deprecated_import_error(old_path: str, new_path: str) -> NoReturn:
         f"WARNING: The module '{old_path}' has been removed in algokit-utils v3. "
         f"Please update your imports to use '{new_path}' instead. "
         "See the migration guide for more details: "
-        "https://github.com/algorandfoundation/algokit-utils-py/blob/main/docs/source/v3-migration-guide.md"
+        "https://algorandfoundation.github.io/algokit-py/utils/migration/v3-migration-guide/"
     )
 
 

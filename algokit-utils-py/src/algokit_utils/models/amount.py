@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import overload
+from typing import Self, overload
 
 import algosdk
-from typing_extensions import Self
 
 __all__ = ["ALGORAND_MIN_TX_FEE", "AlgoAmount", "algo", "micro_algo", "transaction_fees"]
 
@@ -103,6 +102,9 @@ class AlgoAmount:
         else:
             raise TypeError(f"Unsupported operand type(s) for +: 'AlgoAmount' and '{type(other).__name__}'")
         return self
+
+    # Mutable, so it compares by value but can't be hashed.
+    __hash__ = None  # type: ignore[assignment]
 
     def __eq__(self, other: object) -> bool:
         if isinstance(other, AlgoAmount):

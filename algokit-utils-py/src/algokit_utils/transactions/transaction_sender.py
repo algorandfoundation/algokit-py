@@ -1,11 +1,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Self, TypeVar
 
 import algosdk
 import algosdk.atomic_transaction_composer
 from algosdk.transaction import Transaction
-from typing_extensions import Self
 
 from algokit_utils.applications.abi import ABIReturn
 from algokit_utils.applications.app_manager import AppManager

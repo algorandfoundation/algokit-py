@@ -102,6 +102,7 @@ def read_spec(
 
 
 def get_specs(
+    *,
     updatable: bool | None = None,
     deletable: bool | None = None,
 ) -> tuple[ApplicationSpecification, ApplicationSpecification, ApplicationSpecification]:

@@ -68,7 +68,7 @@ def fund_app(app_client: AppClient, amount: AlgoAmount) -> None: ...
 
 ### Mixing with algosdk
 
-Per the [modularity principle](/algokit-utils-py/#core-principles), AlgoKit Utils functions accept and return `algosdk` primitives wherever possible:
+Per the [modularity principle](../../../#core-principles), AlgoKit Utils functions accept and return `algosdk` primitives wherever possible:
 
 ```python
 from algosdk.v2client.algod import AlgodClient

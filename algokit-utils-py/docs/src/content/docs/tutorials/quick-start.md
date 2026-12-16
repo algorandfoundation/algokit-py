@@ -7,7 +7,7 @@ Get up and running with AlgoKit Utils in 5 minutes.
 
 ## Prerequisites
 
-- Python 3.10+
+- Python 3.11+
 - [AlgoKit CLI](https://github.com/algorandfoundation/algokit-cli) installed
 - LocalNet running (`algokit localnet start`)
 

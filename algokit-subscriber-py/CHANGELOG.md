@@ -1,9 +1,10 @@
-# CHANGELOG
+# 1.0.2-beta.1 - July 23rd, 2026
 
+# 1.0.1 - August 22nd, 2025
 
-## v1.0.0-beta.6 (2025-03-25)
+# 1.0.0-beta.6 - March 25th, 2025
 
-### Chores
+## Chores
 
 - Bump to prod
   ([`7e70bf1`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/7e70bf148179c4760cf211e800d4736ddfa2e9c4))
@@ -11,11 +12,11 @@
 - Utils-v3 migration ([#18](https://github.com/algorandfoundation/algokit-subscriber-py/pull/18),
   [`09a58fd`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/09a58fd4519a82749931c2e055e75a91044b617c))
 
-## Proposed Changes
+### Proposed Changes
 
 - Updating tests to rely on utils-v3
 
-## TODO
+### TODO
 
 - Update to production release after prod utils v3 is available on pypi - @lempira no major bumps in
   semantic version needed, as it doesn't affect production code, only the testing stack itself.
@@ -23,20 +24,19 @@
   algokit_utils from the prod dependencies list -> i assume they were added there by accident.
   Algokit utils isn't utilized within the src codebase, only the testing stack.
 
-### Documentation
+## Documentation
 
 - Ak-194: Updated dev portal links
   ([#22](https://github.com/algorandfoundation/algokit-subscriber-py/pull/22),
   [`9c4ae12`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/9c4ae1228463a65bd0a861c1c0629718facd0f36))
 
-## Proposed Changes
+### Proposed Changes
 
 - - -
 
+# 1.0.0-beta.5 - February 15th, 2025
 
-## v1.0.0-beta.5 (2025-02-15)
-
-### Chores
+## Chores
 
 - Bump to latest beta
   ([`c405386`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/c405386502b0c963fc6dbe59c57fae26975e5653))
@@ -51,21 +51,20 @@ Noting that there are CI failures, but they are fixed in #19. I want to merge th
 - Utils-v3 migration
   ([`a099d68`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/a099d684b902bd37888f95821bdd8d956cdcba81))
 
-### Features
+## Features
 
 - Support heartbeat transactions and proposer payouts
   ([#19](https://github.com/algorandfoundation/algokit-subscriber-py/pull/19),
   [`189e693`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/189e693a8015858592f6ba29f671f48996254a9b))
 
-## Proposed Changes
+### Proposed Changes
 
 - Adds support for heartbeat transactions - Adds test for proposer payouts - Adds synthetic
   transaction for proposer payout when using algod
 
+# 1.0.0-beta.4 - February 1st, 2025
 
-## v1.0.0-beta.4 (2025-02-01)
-
-### Documentation
+## Documentation
 
 - Fix README ([#17](https://github.com/algorandfoundation/algokit-subscriber-py/pull/17),
   [`048a1e2`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/048a1e23a2d43d70b1958b9f83fea094bd4bf5ae))
@@ -74,10 +73,9 @@ Noting that there are CI failures, but they are fixed in #19. I want to merge th
 
 * fix doc link in README
 
+# 1.0.0-beta.3 - November 13th, 2024
 
-## v1.0.0-beta.3 (2024-11-13)
-
-### Bug Fixes
+## Fixes
 
 - Note prefix string support
   ([`1651a7f`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/1651a7f937c2d7638e5a267601f995a4667ad8ae))
@@ -85,7 +83,7 @@ Noting that there are CI failures, but they are fixed in #19. I want to merge th
 - Properly handle no filters matched
   ([`030d265`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/030d2653a87de53d3c3f1c75aed6cefe33e20075))
 
-### Continuous Integration
+## Continuous Integration
 
 - Add missing shell key
   ([`1b0bff7`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/1b0bff71fb268d8c3b2516e843977b2386aabbc3))
@@ -105,18 +103,18 @@ Noting that there are CI failures, but they are fixed in #19. I want to merge th
 - Skip ci for changelog commit
   ([`78dd62a`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/78dd62aae8849b340276ec23ef49079f791d728e))
 
+# 1.0.0 - October 15th, 2024
 
-## v1.0.0-beta.2 (2024-10-04)
+# 1.0.0-beta.2 - October 4th, 2024
 
-### Documentation
+## Documentation
 
 - Update README
   ([`d2aab1b`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/d2aab1bc25eefbf4ff6d3a2d4c19c0f1f695c5cd))
 
+# 1.0.0-beta.1 - October 3rd, 2024
 
-## v1.0.0-beta.1 (2024-10-03)
-
-### Documentation
+## Documentation
 
 - Aligning logo header assets in readme
   ([`1d5fd35`](https://github.com/algorandfoundation/algokit-subscriber-py/commit/1d5fd35be0dc0c25cf8be57608119e123066505e))

@@ -2,7 +2,7 @@ import json
 import os
 from collections.abc import Generator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -283,7 +283,7 @@ def test_simulate_response_filename_generation(
         )
 
     # Mock datetime
-    mock_datetime = datetime(2023, 1, 1, 12, 0, 0, tzinfo=timezone.utc)
+    mock_datetime = datetime(2023, 1, 1, 12, 0, 0, tzinfo=UTC)
 
     class MockDateTime:
         @classmethod
@@ -332,9 +332,9 @@ def test_removes_oldest_files_when_buffer_size_exceeded(
 
     # Create test files with different timestamps and sizes
     test_files: list[TestFile] = [
-        TestFile(name="old.json", content=b"a" * (1024 * 1024), mtime=datetime(2023, 1, 1, tzinfo=timezone.utc)),
-        TestFile(name="newer.json", content=b"b" * (1024 * 1024), mtime=datetime(2023, 1, 2, tzinfo=timezone.utc)),
-        TestFile(name="newest.json", content=b"c" * (1024 * 1024), mtime=datetime(2023, 1, 3, tzinfo=timezone.utc)),
+        TestFile(name="old.json", content=b"a" * (1024 * 1024), mtime=datetime(2023, 1, 1, tzinfo=UTC)),
+        TestFile(name="newer.json", content=b"b" * (1024 * 1024), mtime=datetime(2023, 1, 2, tzinfo=UTC)),
+        TestFile(name="newest.json", content=b"c" * (1024 * 1024), mtime=datetime(2023, 1, 3, tzinfo=UTC)),
     ]
 
     # Create files with specific timestamps
