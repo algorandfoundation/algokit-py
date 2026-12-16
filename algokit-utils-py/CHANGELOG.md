@@ -1,3 +1,16 @@
+# 4.3.0-beta.1 - December 16th, 2026
+
+## Features
+
+- Require Python 3.11 or later, since Python 3.10 has reached end of life
+
+## Fixes
+
+- `AppManager.get_box_reference` now returns the box name as `bytes` when given a `BoxReference` created with a `bytearray` name
+- Point the v3 migration guide link in the error raised by removed `algokit_utils.beta` imports, and the `TestNetDispenserApiClient` link in `EnsureBalanceParameters.funding_source`, at the current docs site
+- Clean up internal client-manager lint suppressions and transaction simulation arguments without changing public APIs
+- Use base-independent links in the hand-written documentation
+
 # 4.2.4-beta.4 - August 14th, 2026
 
 ## Fixes
