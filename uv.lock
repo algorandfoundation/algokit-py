@@ -93,7 +93,7 @@ dev = [
 
 [[package]]
 name = "algokit-subscriber"
-version = "1.0.2b1"
+version = "1.1.0b1"
 source = { editable = "algokit-subscriber-py" }
 dependencies = [
     { name = "py-algorand-sdk" },

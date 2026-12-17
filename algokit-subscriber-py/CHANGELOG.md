@@ -1,3 +1,10 @@
+# 1.1.0-beta.1 - December 17th, 2026
+
+## Features
+
+- Support Python 3.11
+- Drop the unused `typing-extensions` dependency
+
 # 1.0.2-beta.1 - July 23rd, 2026
 
 # 1.0.1 - August 22nd, 2025
