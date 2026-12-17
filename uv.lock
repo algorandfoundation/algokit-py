@@ -52,7 +52,7 @@ wheels = [
 
 [[package]]
 name = "algokit-client-generator"
-version = "2.2.1b3"
+version = "2.3.0b1"
 source = { editable = "algokit-client-generator-py" }
 dependencies = [
     { name = "algokit-utils" },

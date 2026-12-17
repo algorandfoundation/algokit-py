@@ -1,3 +1,9 @@
+# 2.3.0-beta.1 - December 17th, 2026
+
+## Features
+
+- Require Python 3.11 or later, since Python 3.10 has reached end of life
+
 # 2.2.1-beta.3 - October 13th, 2026
 
 # 2.2.0 - July 24th, 2025
