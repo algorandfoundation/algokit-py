@@ -71,6 +71,11 @@ class SomeStruct:
     b: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "SomeStruct": SomeStruct,
+}
+
+
 class DuplicateStructsParams:
     def __init__(self, app_client: algokit_utils.AppClient):
         self.app_client = app_client
@@ -373,7 +378,7 @@ class DuplicateStructsClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

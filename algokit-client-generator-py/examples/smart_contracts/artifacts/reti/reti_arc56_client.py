@@ -193,6 +193,23 @@ class ValidatorPoolKey:
     poolAppId: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "Constraints": Constraints,
+    "MbrAmounts": MbrAmounts,
+    "NodePoolAssignmentConfig": NodePoolAssignmentConfig,
+    "PoolInfo": PoolInfo,
+    "PoolTokenPayoutRatio": PoolTokenPayoutRatio,
+    "ValidatorConfig": ValidatorConfig,
+    "ValidatorCurState": ValidatorCurState,
+    "ValidatorInfo": ValidatorInfo,
+    "ValidatorInfoConfig": ValidatorInfoConfig,
+    "ValidatorInfoNodePoolAssignments": ValidatorInfoNodePoolAssignments,
+    "ValidatorInfoState": ValidatorInfoState,
+    "ValidatorInfoTokenPayoutRatio": ValidatorInfoTokenPayoutRatio,
+    "ValidatorPoolKey": ValidatorPoolKey,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class InitStakingContractArgs:
     """Dataclass for init_staking_contract arguments"""
@@ -2443,7 +2460,7 @@ class ValidatorRegistryClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

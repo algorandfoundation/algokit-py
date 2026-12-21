@@ -11,6 +11,17 @@ from algosdk.abi import Method
 
 from algokit_client_generator import utils
 
+VALID_ON_COMPLETE_ACTIONS = frozenset(
+    {
+        "NoOp",
+        "OptIn",
+        "CloseOut",
+        "ClearState",
+        "UpdateApplication",
+        "DeleteApplication",
+    }
+)
+
 
 @dataclasses.dataclass(kw_only=True)
 class ContractArg:
@@ -143,7 +154,7 @@ def process_struct_field(  # noqa: PLR0913
     sanitizer: utils.Sanitizer | None = None,
 ) -> ABIStructField:
     """Process a struct field, handling nested structures"""
-    field_name = field_def.name
+    field_name = utils.sanitize_identifier(field_def.name, fallback="field")
     field_type = field_def.type
 
     # Implicit nested structs
@@ -255,7 +266,7 @@ def get_all_structs(  # noqa: C901
     return dict(sorted(structs.items(), key=lambda x: x[0]))
 
 
-def get_contract_methods(
+def get_contract_methods(  # noqa: C901
     app_spec: Arc56Contract,
     structs: dict[str, ABIStruct],
     used_module_symbols: set[str],
@@ -297,11 +308,30 @@ def get_contract_methods(
                 result_struct = structs[method.returns.struct]
 
             # Handle argument structs
-            for arg in method.args:
+            for idx, arg in enumerate(method.args):
                 if arg.struct and arg.struct in structs:
                     abi_struct = structs[arg.struct]
                     method_structs.append(abi_struct)
-                    parameter_type_map[arg.name or f"arg{len(parameter_type_map)}"] = abi_struct.struct_class_name
+                    parameter_type_map[arg.name or f"arg{idx}"] = abi_struct.struct_class_name
+
+            used_arg_names: set[str] = set()
+            args: list[ContractArg] = []
+            for idx, arg in enumerate(method.args):
+                raw_arg_name = arg.name or f"arg{idx}"
+                arg_name = utils.get_unique_symbol_by_incrementing(
+                    used_arg_names,
+                    utils.sanitize_identifier(raw_arg_name, fallback=f"arg{idx}"),
+                )
+                args.append(
+                    ContractArg(
+                        name=arg_name,
+                        abi_type=arg.type,
+                        python_type=parameter_type_map.get(raw_arg_name)
+                        or get_type_for_value(arg.type, utils.IOType.INPUT),
+                        desc=arg.desc,
+                        has_default=arg.default_value is not None,
+                    )
+                )
 
             # Create ABIContractMethod
             abi = ABIContractMethod(
@@ -313,17 +343,7 @@ def get_contract_methods(
                 else get_type_for_value(method.returns.type),
                 result_struct=result_struct,
                 structs=method_structs,
-                args=[
-                    ContractArg(
-                        name=arg.name or f"arg{idx}",
-                        abi_type=arg.type,
-                        python_type=parameter_type_map.get(arg.name or f"arg{idx}")
-                        or get_type_for_value(arg.type, utils.IOType.INPUT),
-                        desc=arg.desc,
-                        has_default=arg.default_value is not None,
-                    )
-                    for idx, arg in enumerate(method.args)
-                ],
+                args=args,
                 args_class_name=args_class_name,
                 deploy_args_class_name=f"Deploy[{args_class_name}]",
                 deploy_create_args_class_name=f"DeployCreate[{args_class_name}]",
@@ -359,6 +379,8 @@ def _map_enum_to_property(enum_value: str) -> str:
     - NoOp -> no_op
     - OptIn -> opt_in
     """
+    if not isinstance(enum_value, str) or enum_value not in VALID_ON_COMPLETE_ACTIONS:
+        raise ValueError(f"Invalid app spec: unknown OnComplete action {enum_value!r}")
     result = ""
     for i, char in enumerate(enum_value):
         if i > 0 and char.isupper():

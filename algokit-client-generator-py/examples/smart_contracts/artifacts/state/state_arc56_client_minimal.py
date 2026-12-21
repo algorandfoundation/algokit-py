@@ -77,6 +77,12 @@ class Output:
     result: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "Input": Input,
+    "Output": Output,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class CallAbiArgs:
     """Dataclass for call_abi arguments"""
@@ -1405,7 +1411,7 @@ class StateClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

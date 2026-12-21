@@ -73,6 +73,11 @@ class VotingPreconditions:
     current_time: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "VotingPreconditions": VotingPreconditions,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class GetPreconditionsArgs:
     """Dataclass for get_preconditions arguments"""
@@ -679,7 +684,7 @@ class VotingRoundClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

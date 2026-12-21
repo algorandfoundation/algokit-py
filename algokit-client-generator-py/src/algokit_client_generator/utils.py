@@ -1,3 +1,5 @@
+import json
+import keyword
 import re
 from collections.abc import Iterable
 from enum import Enum
@@ -44,36 +46,98 @@ class Sanitizer(Protocol):
         ...
 
 
+def _is_reserved_name(value: str) -> bool:
+    """Check if a name is a keyword or __debug__ (which cannot be assigned to or annotated)."""
+    return keyword.iskeyword(value) or value == "__debug__"
+
+
+def is_safe_identifier(value: str) -> bool:
+    """Return True if value is an ASCII Python identifier that is not a keyword or reserved name."""
+    return (
+        isinstance(value, str)
+        and value.isascii()
+        and value.isidentifier()
+        and not _is_reserved_name(value)
+    )
+
+
+def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
+    """Make a string safe to emit as a Python identifier in generated code.
+
+    Valid identifiers are returned unchanged. Other characters are replaced with
+    underscores, a leading digit is prefixed with an underscore, and keywords
+    (and __debug__) get an underscore suffix.
+    """
+    if is_safe_identifier(value):
+        return value
+
+    safe_value = re.sub(r"[^A-Za-z0-9_]+", "_", str(value))
+    if not safe_value:
+        return "" if allow_empty else "_"
+    if safe_value[0].isdigit():
+        safe_value = f"_{safe_value}"
+    if _is_reserved_name(safe_value):
+        safe_value = f"{safe_value}_"
+    return safe_value
+
+
+def sanitize_identifier(value: str, *, fallback: str = "identifier") -> str:
+    """Return value unchanged if it is a safe identifier, otherwise return a safe identifier.
+
+    This is used for identifiers that are user-facing names (such as dataclass fields)
+    where preserving already-valid names is important for backwards compatibility.
+    """
+    if is_safe_identifier(value):
+        return value
+
+    candidate = to_safe_identifier(value)
+    if candidate == "_":
+        candidate = fallback
+    if not is_safe_identifier(candidate):
+        candidate = fallback
+    if not is_safe_identifier(candidate):
+        candidate = "identifier"
+    return candidate
+
+
+def escape_string_literal_content(value: str) -> str:
+    """Escape arbitrary text so it can be embedded inside a double-quoted Python string literal."""
+    return json.dumps(str(value), ensure_ascii=True)[1:-1]
+
+
 class BaseSanitizer:
     def replace_invalid_with_underscore(self, value: str) -> str:
-        return re.sub(r"[^a-z0-9_$]+", "_", value, flags=re.IGNORECASE)
+        return re.sub(r"[^a-zA-Z0-9_]+", "_", value)
 
     def escape_quotes(self, value: str) -> str:
-        return re.sub(r'[\'"]', lambda m: f"\\{m.group(0)}", value)
+        return escape_string_literal_content(value).replace("'", "\\'")
 
     def remove_enclosing_quotes(self, value: str) -> str:
         return re.sub(r'^"|"$', "", value)
 
     def is_safe_variable_identifier(self, value: str) -> bool:
-        return bool(re.match(r"^[a-z$_][a-z0-9_$]*$", value, re.IGNORECASE))
+        return is_safe_identifier(value)
+
+    def _ensure_safe_identifier(self, value: str, fallback: str) -> str:
+        return sanitize_identifier(value, fallback=fallback)
 
 
 class DefaultSanitizer(BaseSanitizer):
     def make_safe_property_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return self._ensure_safe_identifier(safe_value, "property")
 
     def make_safe_type_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_pascal_case(safe_value)
+        safe_value = to_pascal_case(self.replace_invalid_with_underscore(value))
+        return self._ensure_safe_identifier(safe_value, "Type")
 
     def make_safe_method_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return self._ensure_safe_identifier(safe_value, "method")
 
     def make_safe_variable_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return self._ensure_safe_identifier(safe_value, "value")
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -81,25 +145,21 @@ class DefaultSanitizer(BaseSanitizer):
     def get_safe_member_accessor(self, value: str) -> str:
         if self.is_safe_variable_identifier(value):
             return f".{value}"
-        return f"['{self.make_safe_string_type_literal(value)}']"
+        return f"[{string_literal(value)}]"
 
 
 class PreservingSanitizer(BaseSanitizer):
     def make_safe_method_identifier(self, value: str) -> str:
-        if self.is_safe_variable_identifier(value):
-            return value
-        return f'"{self.make_safe_string_type_literal(value)}"'
+        return sanitize_identifier(value, fallback="method")
 
     def make_safe_property_identifier(self, value: str) -> str:
-        if self.is_safe_variable_identifier(value):
-            return value
-        return f'"{self.make_safe_string_type_literal(value)}"'
+        return sanitize_identifier(value, fallback="property")
 
     def make_safe_type_identifier(self, value: str) -> str:
-        return self.replace_invalid_with_underscore(value)
+        return sanitize_identifier(self.replace_invalid_with_underscore(value), fallback="Type")
 
     def make_safe_variable_identifier(self, value: str) -> str:
-        return self.replace_invalid_with_underscore(value)
+        return sanitize_identifier(self.replace_invalid_with_underscore(value), fallback="value")
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -107,7 +167,7 @@ class PreservingSanitizer(BaseSanitizer):
     def get_safe_member_accessor(self, value: str) -> str:
         if self.is_safe_variable_identifier(value):
             return f".{value}"
-        return f"['{self.remove_enclosing_quotes(value)}']"
+        return f"[{string_literal(value)}]"
 
 
 def get_sanitizer(*, preserve_names: bool = False) -> Sanitizer:
@@ -238,12 +298,12 @@ def get_unique_symbol_by_incrementing(
     """Get a unique symbol by incrementing a number suffix if needed"""
     if sanitizer is None:
         sanitizer = get_sanitizer(preserve_names=False)
-    base_name = sanitizer.make_safe_string_type_literal(base_name)
+    base_name = sanitize_identifier(base_name, fallback="symbol")
     suffix = 0
     while True:
         suffix_str = str(suffix) if suffix else ""
         symbol = f"{base_name}{suffix_str}"
-        if symbol not in existing_symbols:
+        if is_safe_identifier(symbol) and symbol not in existing_symbols:
             existing_symbols.add(symbol)
             return symbol
         suffix += 1
@@ -265,20 +325,32 @@ def join(delimiter: str, items: Iterable[str]) -> DocumentParts:
 
 
 def string_literal(value: str) -> str:
-    return f'"{value}"'
+    return f'"{escape_string_literal_content(value)}"'
+
+
+def escape_docstring_content(value: str) -> str:
+    """Escape text so it cannot break out of a triple-quoted Python docstring."""
+    # JSON string escaping handles backslashes, quotes, control characters and
+    # line separators, and produces a valid Python string literal body.
+    return escape_string_literal_content(value)
+
+
+def docstring_content(value: str) -> str:
+    """Escape a value for safe embedding in a triple double-quoted docstring."""
+    return escape_docstring_content(value)
+
+
+def docstring_literal(value: str) -> str:
+    return f'"""{escape_docstring_content(value)}"""'
 
 
 def docstring(value: str) -> DocumentParts:
     yield Part.InlineMode
     yield TRIPLE_QUOTE
-    value_lines = value.splitlines()
+    value_lines = escape_docstring_content(value).splitlines()
     last_idx = len(value_lines) - 1
     for idx, line in enumerate(value_lines):
-        if idx == 0 and line.startswith(SINGLE_QUOTE):
-            yield " "
         yield line
-        if idx == last_idx and line.endswith(SINGLE_QUOTE):
-            yield " "
         if idx != last_idx:
             yield Part.NewLine
     yield TRIPLE_QUOTE

@@ -64,6 +64,9 @@ def _init_dataclass(cls: type, data: dict) -> object:
             field_values[field.name] = field_value
     return cls(**field_values)
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class HelloStringStringArgs:
     """Dataclass for hello_string_string arguments"""
@@ -781,7 +784,7 @@ class LifeCycleClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

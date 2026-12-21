@@ -64,6 +64,9 @@ def _init_dataclass(cls: type, data: dict) -> object:
             field_values[field.name] = field_value
     return cls(**field_values)
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {}
+
+
 class MinimalParams:
     def __init__(self, app_client: algokit_utils.AppClient):
         self.app_client = app_client
@@ -275,7 +278,7 @@ class MinimalClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

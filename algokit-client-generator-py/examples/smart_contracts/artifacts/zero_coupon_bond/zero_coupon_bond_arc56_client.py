@@ -142,6 +142,19 @@ class SecondaryMarketSchedule:
     secondary_market_closure_date: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "AccountInfo": AccountInfo,
+    "AssetInfo": AssetInfo,
+    "AssetMetadata": AssetMetadata,
+    "CurrentUnitsValue": CurrentUnitsValue,
+    "DayCountFactor": DayCountFactor,
+    "PaymentAmounts": PaymentAmounts,
+    "PaymentResult": PaymentResult,
+    "RoleConfig": RoleConfig,
+    "SecondaryMarketSchedule": SecondaryMarketSchedule,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class AssetTransferArgs:
     """Dataclass for asset_transfer arguments"""
@@ -1863,7 +1876,7 @@ class ZeroCouponBondClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

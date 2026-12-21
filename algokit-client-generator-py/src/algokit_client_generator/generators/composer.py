@@ -51,6 +51,7 @@ class {class_name}:
         method_params += f' -> "{context.contract_name}Composer":'
         compilation_params = "compilation_params=compilation_params" if operation == "update" else ""
 
+        method_sig_literal = utils.string_literal(method.abi.method.get_signature())
         yield utils.indented(f"""
 {method_params}
     self.composer._composer.add_app_{OPERATION_TO_METHOD_CALL_PREFIX[operation]}_method_call(
@@ -62,7 +63,7 @@ class {class_name}:
     )
     self.composer._result_mappers.append(
         lambda v: self.composer.client.decode_return_value(
-            "{method.abi.method.get_signature()}", v
+            {method_sig_literal}, v
         )
     )
     return self.composer
@@ -123,6 +124,7 @@ def {operation}(self) -> "{class_name}":
 
         method_params += f' -> "{context.contract_name}Composer":'
 
+        method_sig_literal = utils.string_literal(method.abi.method.get_signature())
         yield Part.Gap1
         yield utils.indented(f"""
 {method_params}
@@ -134,7 +136,7 @@ def {operation}(self) -> "{class_name}":
     )
     self._result_mappers.append(
         lambda v: self.client.decode_return_value(
-            "{method.abi.method.get_signature()}", v
+            {method_sig_literal}, v
         )
     )
     return self

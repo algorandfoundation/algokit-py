@@ -159,7 +159,7 @@ def _generate_method_body(
 
     call_params = f"""algokit_utils.AppClientMethodCallParams(**{{
         **dataclasses.asdict(params),
-        "method": "{method_sig}",{
+        "method": {utils.string_literal(method_sig)},{
         '''
         "args": method_args, '''
         if include_args
@@ -369,37 +369,47 @@ def generate_structs_for_args(context: GeneratorContext) -> DocumentParts:
 
         # Track appl args from right to left like in TypeScript
         has_appl_to_right = False
-        optional_args = set()
+        optional_arg_indexes: set[int] = set()
 
         # Scan right to left to determine which args should be optional
-        for arg in reversed(method.abi.args):
+        for idx, arg in reversed(list(enumerate(method.abi.args))):
             is_txn_type = algosdk.abi.is_abi_transaction_type(arg.abi_type)
             is_appl_type = is_txn_type and arg.abi_type in APPL_TYPE_TXNS
 
             if is_txn_type and has_appl_to_right:
-                optional_args.add(arg.name)
+                optional_arg_indexes.add(idx)
 
             if not has_appl_to_right and is_appl_type:
                 has_appl_to_right = True
 
         data_class_name = f"{context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args"
 
+        arg_docstring = utils.docstring_literal(f"Dataclass for {method.abi.client_method_name} arguments")
         yield utils.indented(f"""
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class {data_class_name}:
-    \"\"\"Dataclass for {method.abi.client_method_name} arguments\"\"\"
+    {arg_docstring}
 """)
         yield Part.IncIndent
 
-        for arg in method.abi.args:
+        used_arg_names: set[str] = set()
+        arg_names = [
+            utils.get_unique_symbol_by_incrementing(
+                used_arg_names,
+                utils.sanitize_identifier(arg.name, fallback=f"arg{idx}"),
+            )
+            for idx, arg in enumerate(method.abi.args)
+        ]
+        for idx, arg in enumerate(method.abi.args):
             # Make arg optional if it has default or is in optional_args set
-            is_optional = arg.has_default or arg.name in optional_args
+            is_optional = arg.has_default or idx in optional_arg_indexes
             python_type = f"{arg.python_type} | None = None" if is_optional else arg.python_type
-            yield f"{arg.name}: {python_type}"
+            yield f"{arg_names[idx]}: {python_type}"
         yield Part.Gap1
+        signature_literal = utils.string_literal(method.abi.method.get_signature())
         yield f"""@property
     def abi_method_signature(self) -> str:
-        return "{method.abi.method.get_signature()}"
+        return {signature_literal}
 """
         yield Part.DecIndent
 
@@ -409,9 +419,12 @@ class {data_class_name}:
 
 def generate_class_definition(context: GeneratorContext) -> DocumentParts:
     """Generate the class definition and docstring"""
+    class_docstring = utils.docstring_literal(
+        f"Client for interacting with {context.app_spec.name} smart contract"
+    )
     yield utils.indented(f"""
 class {context.contract_name}Client:
-    \"\"\"Client for interacting with {context.app_spec.name} smart contract\"\"\"
+    {class_docstring}
 """)
 
 
@@ -598,12 +611,13 @@ def generate_decode_return_value(context: GeneratorContext) -> DocumentParts:
             overload_return = f"{return_type} | None"
             return_types.add(return_type)
 
+        signature_literal = utils.string_literal(signature)
         overloads.append(f"""
 
     @typing.overload
 def decode_return_value(
     self,
-    method: typing.Literal["{signature}"],
+    method: typing.Literal[{signature_literal}],
     return_value: algokit_utils.ABIReturn | None
 ) -> {overload_return}: ...
 """)
@@ -643,7 +657,7 @@ def decode_return_value(
         arc56_method.returns and
         arc56_method.returns.struct and
         isinstance(decoded, dict)):
-        struct_class = globals().get(arc56_method.returns.struct)
+        struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
         if struct_class:
             return struct_class(**typing.cast(dict, decoded))
     return decoded
@@ -668,56 +682,73 @@ def new_group(self) -> "{context.contract_name}Composer":
 """)
 
 
-def generate_structs(context: GeneratorContext) -> DocumentParts:  # noqa: C901
+def generate_struct_classes_map(context: GeneratorContext) -> DocumentParts:
+    """Generate a static map from ARC-56 struct names to generated dataclass classes"""
+    entries = [
+        f"    {utils.string_literal(struct_name)}: {struct_info.struct_class_name},"
+        for struct_name, struct_info in context.structs.items()
+    ]
+    if entries:
+        map_body = "{\n" + "\n".join(entries) + "\n}"
+    else:
+        map_body = "{}"
+    yield utils.indented(f"""
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {map_body}
+""")
+
+
+def generate_structs(context: GeneratorContext) -> DocumentParts:
     """Generate struct classes for ABI structs"""
     # Track generated structs by their class name to avoid duplicates
     generated_structs: set[str] = set()
 
-    for method in context.methods.all_abi_methods:
-        if not method.abi:
-            continue
-
-        # Get all structs from method args and return type
-        all_structs = list(context.structs.values())
-        for struct in all_structs:
-            # First generate any nested struct classes
-            for field in struct.fields:
-                if field.is_nested:
-                    nested_struct = context.structs.get(field.python_type)
-                    if not nested_struct:
-                        raise ValueError(f"Nested struct {field.python_type} not found in context")
-                    # Only generate if we haven't seen this nested struct before
-                    if nested_struct.struct_class_name not in generated_structs:
-                        yield Part.Gap1
-                        generated_structs.add(nested_struct.struct_class_name)
-                        yield utils.indented(f"""
+    for struct in context.structs.values():
+        # First generate any nested struct classes
+        for field in struct.fields:
+            if field.is_nested:
+                nested_struct = context.structs.get(field.python_type)
+                if not nested_struct:
+                    raise ValueError(f"Nested struct {field.python_type} not found in context")
+                # Only generate if we haven't seen this nested struct before
+                if nested_struct.struct_class_name not in generated_structs:
+                    yield Part.Gap1
+                    generated_structs.add(nested_struct.struct_class_name)
+                    nested_docstring = utils.docstring_literal(f"Struct for {nested_struct.abi_name}")
+                    yield utils.indented(f"""
 @dataclasses.dataclass(frozen=True)
 class {nested_struct.struct_class_name}:
-    \"\"\"Struct for {nested_struct.abi_name}\"\"\"
+    {nested_docstring}
 """)
-                        yield Part.IncIndent
-                        for nested_field in nested_struct.fields:
-                            yield f"{nested_field.name}: {nested_field.python_type}"
-                        yield Part.DecIndent
-                        yield Part.Gap1
+                    yield Part.IncIndent
+                    used_nested_field_names: set[str] = set()
+                    for nested_field in nested_struct.fields:
+                        field_name = utils.get_unique_symbol_by_incrementing(
+                            used_nested_field_names,
+                            utils.sanitize_identifier(nested_field.name, fallback="field"),
+                        )
+                        yield f"{field_name}: {nested_field.python_type}"
+                    yield Part.DecIndent
+                    yield Part.Gap1
 
-            # Then generate the main struct class if we haven't already
-            if struct.struct_class_name not in generated_structs:
-                yield Part.Gap1
-                generated_structs.add(struct.struct_class_name)
-                yield utils.indented(f"""
+        # Then generate the main struct class if we haven't already
+        if struct.struct_class_name not in generated_structs:
+            yield Part.Gap1
+            generated_structs.add(struct.struct_class_name)
+            struct_docstring = utils.docstring_literal(f"Struct for {struct.abi_name}")
+            yield utils.indented(f"""
 @dataclasses.dataclass(frozen=True)
 class {struct.struct_class_name}:
-    \"\"\"Struct for {struct.abi_name}\"\"\"
+    {struct_docstring}
 """)
-                yield Part.IncIndent
-                for field in struct.fields:
-                    if field.is_nested:
-                        yield f"{field.name}: {field.python_type}"
-                    else:
-                        yield f"{field.name}: {field.python_type}"
-                yield Part.DecIndent
-
+            yield Part.IncIndent
+            used_field_names: set[str] = set()
+            for field in struct.fields:
+                field_name = utils.get_unique_symbol_by_incrementing(
+                    used_field_names,
+                    utils.sanitize_identifier(field.name, fallback="field"),
+                )
+                yield f"{field_name}: {field.python_type}"
+            yield Part.DecIndent
 
 def _generate_state_typeddict(
     state_type: str, keys: dict, class_name: str, structs: dict[str, "ABIStruct"]
@@ -726,9 +757,26 @@ def _generate_state_typeddict(
     if not keys:
         return
 
+    if any(not utils.is_safe_identifier(key_name) for key_name in keys):
+        entries = [
+            f"        {utils.string_literal(key_name)}: "
+            f"{utils.map_abi_type_to_python(key_info.value_type, structs=structs)},"
+            for key_name, key_info in keys.items()
+        ]
+        yield utils.indented(f"""
+{class_name} = typing.TypedDict(
+    {utils.string_literal(class_name)},
+    {{
+{chr(10).join(entries)}
+    }},
+)
+""")
+        return
+
+    typeddict_docstring = utils.docstring_literal(f"Shape of {state_type} state key values")
     yield utils.indented(f"""
 class {class_name}(typing.TypedDict):
-    \"\"\"Shape of {state_type} state key values\"\"\"
+    {typeddict_docstring}
 """)
     yield Part.IncIndent
     for key_name, key_info in keys.items():
@@ -763,7 +811,11 @@ def _generate_state_class(  # noqa: PLR0913
 
     # Generate the struct mapping as a class variable
     struct_mapping_str = (
-        "{\n            " + ",\n            ".join(f'"{k}": {v}' for k, v in struct_mapping.items()) + "\n        }"
+        "{\n            "
+        + ",\n            ".join(
+            f"{utils.string_literal(k)}: {v}" for k, v in struct_mapping.items()
+        )
+        + "\n        }"
         if struct_mapping
         else "{}"
     )
@@ -797,15 +849,20 @@ class {class_name}:
     if keys:
         for key_name, key_info in keys.items():
             python_type = utils.map_abi_type_to_python(key_info.value_type, utils.IOType.OUTPUT, context.structs)
+            key_docstring = utils.docstring_literal(
+                f"Get the current value of the {key_name} key in {state_type} state"
+            )
+            key_literal = utils.string_literal(key_name)
+            value_type_literal = utils.string_literal(key_info.value_type)
             yield Part.Gap1
             yield Part.IncIndent
             yield (
                 f"""@property
     def {utils.get_method_name(key_name)}(self) -> {python_type}:
-        \"\"\"Get the current value of the {key_name} key in {state_type} state\"\"\"
-        value = self.app_client.state.{state_type}{"(self.address)" if extra_params else ""}.get_value("{key_name}")
-        if isinstance(value, dict) and "{key_info.value_type}" in self._struct_classes:
-            return _init_dataclass(self._struct_classes["{key_info.value_type}"], value)  # type: ignore
+        {key_docstring}
+        value = self.app_client.state.{state_type}{"(self.address)" if extra_params else ""}.get_value({key_literal})
+        if isinstance(value, dict) and {value_type_literal} in self._struct_classes:
+            return _init_dataclass(self._struct_classes[{value_type_literal}], value)  # type: ignore
         return typing.cast({python_type}, value)
 """
             )
@@ -817,16 +874,19 @@ class {class_name}:
             key_type = utils.map_abi_type_to_python(map_info.key_type, utils.IOType.INPUT, context.structs)
             value_type = utils.map_abi_type_to_python(map_info.value_type, utils.IOType.OUTPUT, context.structs)
             is_value_struct = map_info.value_type in context.structs
+            map_docstring = utils.docstring_literal(f"Get values from the {map_name} map in {state_type} state")
+            map_literal = utils.string_literal(map_name)
+            value_type_literal = utils.string_literal(map_info.value_type)
             yield Part.Gap1
             yield Part.IncIndent
             yield utils.indented(f"""
 @property
 def {utils.get_method_name(map_name)}(self) -> "_MapState[{key_type}, {value_type}]":
-    \"\"\"Get values from the {map_name} map in {state_type} state\"\"\"
+    {map_docstring}
     return _MapState(
         self.app_client.state.{state_type}{"(self.address)" if extra_params else ""},
-        "{map_name}",
-        {f'self._struct_classes.get("{map_info.value_type}")' if is_value_struct else "None"}
+        {map_literal},
+        {f"self._struct_classes.get({value_type_literal})" if is_value_struct else "None"}
     )
 """)
             yield Part.DecIndent
@@ -851,9 +911,12 @@ def generate_state_methods(context: GeneratorContext) -> DocumentParts:
             yield Part.Gap1
 
     # Generate main state class
+    state_docstring = utils.docstring_literal(
+        f"Methods to access state for the current {context.app_spec.name} app"
+    )
     yield utils.indented(f"""
 class {context.contract_name}State:
-    \"\"\"Methods to access state for the current {context.app_spec.name} app\"\"\"
+    {state_docstring}
 
     def __init__(self, app_client: algokit_utils.AppClient):
         self.app_client = app_client
@@ -946,6 +1009,8 @@ def generate_typed_client(context: GeneratorContext) -> DocumentParts:
     # Generate structs
     yield Part.Gap2
     yield generate_structs(context)
+    yield Part.Gap2
+    yield generate_struct_classes_map(context)
 
     # Generate supporting classes
     yield Part.Gap2

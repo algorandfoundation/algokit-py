@@ -95,6 +95,15 @@ class FooUint16BarUint16:
     bar: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "Inputs": Inputs,
+    "InputsAdd": InputsAdd,
+    "InputsSubtract": InputsSubtract,
+    "Outputs": Outputs,
+    "{ foo: uint16; bar: uint16 }": FooUint16BarUint16,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class FooArgs:
     """Dataclass for foo arguments"""
@@ -673,7 +682,7 @@ class Arc56TestClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded

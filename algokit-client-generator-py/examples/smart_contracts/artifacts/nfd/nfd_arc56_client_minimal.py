@@ -74,6 +74,11 @@ class PayoutInfo:
     amountToSegmentRoot: int
 
 
+_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
+    "PayoutInfo": PayoutInfo,
+}
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class MintAsaArgs:
     """Dataclass for mint_asa arguments"""
@@ -1784,7 +1789,7 @@ class NfdInstanceClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = globals().get(arc56_method.returns.struct)
+            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
             if struct_class:
                 return struct_class(**typing.cast(dict, decoded))
         return decoded
