@@ -104,9 +104,7 @@ def _generate_abi_send_method(method: ContractMethod, context: GeneratorContext)
     if len(create_methods) > 1:
         signature = method.abi.method.get_signature()
         cleaned_sig = signature.replace("[]", "").replace(",", "_")
-        method_name = utils.to_safe_identifier(
-            utils.to_snake_case(cleaned_sig.replace("(", "_").replace(")", "_"))
-        )
+        method_name = utils.to_safe_identifier(utils.to_snake_case(cleaned_sig.replace("(", "_").replace(")", "_")))
 
     method_params = _generate_method_params(
         method_name, args_type, include_send_params=True, include_compilation_params=True

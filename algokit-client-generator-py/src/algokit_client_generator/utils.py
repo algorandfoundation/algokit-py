@@ -56,12 +56,7 @@ def _is_reserved_name(value: str) -> bool:
 
 def is_safe_identifier(value: str) -> bool:
     """Return True if value is an ASCII Python identifier that is not a keyword or reserved name."""
-    return (
-        isinstance(value, str)
-        and value.isascii()
-        and value.isidentifier()
-        and not _is_reserved_name(value)
-    )
+    return isinstance(value, str) and value.isascii() and value.isidentifier() and not _is_reserved_name(value)
 
 
 def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
@@ -370,8 +365,8 @@ def string_literal(value: str) -> str:
 
 def escape_docstring_content(value: str) -> str:
     """Escape text so it cannot break out of a triple-quoted Python docstring."""
-    # JSON string escaping handles backslashes, quotes, control characters and
-    # line separators, and produces a valid Python string literal body.
+    # Escaping backslashes, quotes and non-printable characters (including newlines and line separators)
+    # produces a valid single-line Python string literal body.
     return escape_string_literal_content(value)
 
 

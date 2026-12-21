@@ -408,8 +408,8 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
             if all(dep in structs for dep in _get_struct_dependencies(app_spec.structs[name], app_spec.structs))
         }
         if not ready:
-            # Circular dependency or missing struct, process alphabetically as fallback
-            ready = {min(unprocessed_structs)}
+            # Every remaining struct depends (directly or indirectly) on itself, which can't be ABI encoded
+            raise ValueError(f"Circular struct reference involving {', '.join(sorted(unprocessed_structs))}")
 
         # Process in a stable order, as it determines which struct gets a suffix when class names collide
         for struct_name in sorted(ready):

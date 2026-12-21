@@ -192,3 +192,31 @@ def test_struct_class_name_collisions_are_resolved_deterministically() -> None:
     context = GeneratorContext(algokit_utils.Arc56Contract.from_json(json.dumps(spec)))
     assert context.structs["Z"].struct_class_name == "Z"
     assert context.structs["z"].struct_class_name == "Z1"
+
+
+@pytest.mark.parametrize(
+    "structs",
+    [
+        {"A": [{"name": "a", "type": "A"}]},
+        {"A": [{"name": "b", "type": "B"}], "B": [{"name": "a", "type": "A"}]},
+        {"A": [{"name": "nested", "type": [{"name": "a", "type": "A"}]}]},
+    ],
+)
+def test_circular_struct_references_are_rejected(structs: dict[str, Any]) -> None:
+    spec = copy.deepcopy(SPEC)
+    spec["structs"].update(structs)
+    app_spec = algokit_utils.Arc56Contract.from_json(json.dumps(spec))
+    with pytest.raises(ValueError, match="Circular struct reference involving A"):
+        GeneratorContext(app_spec)
+
+
+@pytest.mark.parametrize("name", ["", "!!!"])
+def test_contract_name_without_identifier_characters_gives_unprefixed_classes(
+    import_generated: Callable[[str], Any], name: str
+) -> None:
+    spec = copy.deepcopy(SPEC)
+    spec["name"] = name
+    app_spec = algokit_utils.Arc56Contract.from_json(json.dumps(spec))
+    module = import_generated(render(generate(GeneratorContext(app_spec))))
+    assert hasattr(module, "Client")
+    assert hasattr(module, "Factory")

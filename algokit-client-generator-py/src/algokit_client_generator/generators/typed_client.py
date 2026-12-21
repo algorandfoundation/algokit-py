@@ -412,9 +412,7 @@ class {data_class_name}:
 
 def generate_class_definition(context: GeneratorContext) -> DocumentParts:
     """Generate the class definition and docstring"""
-    class_docstring = utils.docstring_literal(
-        f"Client for interacting with {context.app_spec.name} smart contract"
-    )
+    class_docstring = utils.docstring_literal(f"Client for interacting with {context.app_spec.name} smart contract")
     yield utils.indented(f"""
 class {context.contract_name}Client:
     {class_docstring}
@@ -728,7 +726,7 @@ def _generate_struct_fields(fields: list[ABIStructField]) -> Iterator[str]:
             yield f"{field_name}: {field.python_type}"
 
 
-def generate_structs(context: GeneratorContext) -> Iterator[DocumentParts]:
+def generate_structs(context: GeneratorContext) -> DocumentParts:
     """Generate struct classes for ABI structs"""
     # Track generated structs by their class name to avoid duplicates
     generated_structs: set[str] = set()
@@ -761,6 +759,7 @@ class {struct.struct_class_name}:
 
     for struct in _get_all_struct_definitions(context):
         yield from generate_struct(struct)
+
 
 def _generate_state_typeddict(
     state_type: str, keys: dict, class_name: str, structs: dict[str, "ABIStruct"]
@@ -824,9 +823,7 @@ def _generate_state_class(  # noqa: PLR0913
     # Generate the struct mapping as a class variable
     struct_mapping_str = (
         "{\n            "
-        + ",\n            ".join(
-            f"{utils.string_literal(k)}: {v}" for k, v in struct_mapping.items()
-        )
+        + ",\n            ".join(f"{utils.string_literal(k)}: {v}" for k, v in struct_mapping.items())
         + "\n        }"
         if struct_mapping
         else "{}"
@@ -923,9 +920,7 @@ def generate_state_methods(context: GeneratorContext) -> DocumentParts:
             yield Part.Gap1
 
     # Generate main state class
-    state_docstring = utils.docstring_literal(
-        f"Methods to access state for the current {context.app_spec.name} app"
-    )
+    state_docstring = utils.docstring_literal(f"Methods to access state for the current {context.app_spec.name} app")
     yield utils.indented(f"""
 class {context.contract_name}State:
     {state_docstring}
