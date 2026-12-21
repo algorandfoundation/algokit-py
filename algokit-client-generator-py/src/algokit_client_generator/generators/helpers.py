@@ -42,6 +42,8 @@ def _parse_abi_args(args: object | None = None) -> list[object] | None:
 
 
 def generate_dataclass_initializer(context: GeneratorContext) -> DocumentParts:
+    # Struct fields renamed to be valid identifiers record their ARC-56 name in their metadata, under the
+    # utils.STRUCT_FIELD_NAME_METADATA_KEY key
     yield utils.indented(
         """
 def _init_dataclass(cls: type, data: dict) -> object:
@@ -53,7 +55,7 @@ def _init_dataclass(cls: type, data: dict) -> object:
     \"\"\"
     field_values = {}
     for field in dataclasses.fields(cls):
-        field_value = data.get(field.name)
+        field_value = data.get(field.metadata.get("arc56_name", field.name))
         # Check if the field expects another dataclass and the value is a dict.
         if dataclasses.is_dataclass(field.type) and isinstance(field_value, dict):
             field_values[field.name] = _init_dataclass(typing.cast(type, field.type), field_value)

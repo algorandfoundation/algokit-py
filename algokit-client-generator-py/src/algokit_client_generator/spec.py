@@ -23,6 +23,13 @@ VALID_ON_COMPLETE_ACTIONS = frozenset(
 )
 
 
+def _validate_action(action: object) -> str:
+    value = action.value if isinstance(action, CallEnum | CreateEnum) else action
+    if not isinstance(value, str) or value not in VALID_ON_COMPLETE_ACTIONS:
+        raise ValueError(f"Invalid app spec: unknown OnComplete action {value!r}")
+    return value
+
+
 @dataclasses.dataclass(kw_only=True)
 class ContractArg:
     name: str
@@ -39,6 +46,8 @@ class ABIStructField:
     python_type: str
     is_nested: bool = False
     is_implicit: bool = False
+    nested_struct: "ABIStruct | None" = None
+    """The struct generated for an implicit (inline) nested struct field"""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -101,7 +110,7 @@ class ContractMethods:
     ) -> None:
         # Handle call actions
         for action in call_actions:
-            action_name = _map_enum_to_property(action.value if isinstance(action, CallEnum) else action)
+            action_name = _map_enum_to_property(_validate_action(action))
             collection = getattr(self, action_name)
             contract_method = ContractMethod(
                 abi=abi,
@@ -115,10 +124,7 @@ class ContractMethods:
             contract_method = ContractMethod(
                 abi=abi,
                 call_config="create",
-                on_complete=[
-                    _map_enum_to_property(action.value if isinstance(action, CreateEnum) else action)
-                    for action in create_actions
-                ],
+                on_complete=[_map_enum_to_property(_validate_action(action)) for action in create_actions],
             )
             self.create.append(contract_method)
 
@@ -154,15 +160,20 @@ def process_struct_field(  # noqa: PLR0913
     sanitizer: utils.Sanitizer | None = None,
 ) -> ABIStructField:
     """Process a struct field, handling nested structures"""
-    field_name = utils.sanitize_identifier(field_def.name, fallback="field")
+    field_name = field_def.name
     field_type = field_def.type
 
     # Implicit nested structs
     if isinstance(field_type, list):  # Nested struct
         sanitizer = sanitizer or utils.get_sanitizer(preserve_names=False)
-        parent_python_type = sanitizer.make_safe_type_identifier(f"{parent_name}_{field_name}")
+        # The class name is derived once here (and reserved) so that the field's type and the generated class
+        # always match, regardless of the parent/field names or the naming mode
+        parent_python_type = utils.get_unique_symbol_by_incrementing(
+            used_module_symbols, sanitizer.make_safe_type_identifier(f"{parent_name}_{field_name}")
+        )
         nested_fields = [
-            process_struct_field(f, used_module_symbols, parent_python_type, io_type, structs) for f in field_type
+            process_struct_field(f, used_module_symbols, parent_python_type, io_type, structs, sanitizer)
+            for f in field_type
         ]
         return ABIStructField(
             name=field_name,
@@ -170,6 +181,11 @@ def process_struct_field(  # noqa: PLR0913
             python_type=parent_python_type,
             is_nested=True,
             is_implicit=True,
+            nested_struct=ABIStruct(
+                abi_name=parent_python_type,
+                struct_class_name=parent_python_type,
+                fields=nested_fields,
+            ),
         )
     # Structs referenced by name
     elif isinstance(field_type, str) and structs and field_type in structs:
@@ -234,19 +250,6 @@ def get_all_structs(  # noqa: C901
             structs[struct_name] = abi_struct
         return structs[struct_name]
 
-    # Process nested structs in struct fields resolved from app_spec
-    sanitizer = sanitizer or utils.get_sanitizer(preserve_names=False)
-    for struct in flat_structs.values():
-        for field in struct.fields:
-            if field.is_nested and field.is_implicit and isinstance(field.abi_type, list):
-                name_identifier = sanitizer.make_safe_type_identifier(f"{struct.abi_name}_{field.name}")
-                nested_struct = ABIStruct(
-                    abi_name=name_identifier,
-                    struct_class_name=name_identifier,
-                    fields=field.abi_type,
-                )
-                structs[nested_struct.abi_name] = nested_struct
-
     # Process structs from global/local/box maps
     for maps in (app_spec.state.maps.global_state, app_spec.state.maps.local_state, app_spec.state.maps.box):
         for map_info in maps.values():
@@ -266,7 +269,7 @@ def get_all_structs(  # noqa: C901
     return dict(sorted(structs.items(), key=lambda x: x[0]))
 
 
-def get_contract_methods(  # noqa: C901
+def get_contract_methods(
     app_spec: Arc56Contract,
     structs: dict[str, ABIStruct],
     used_module_symbols: set[str],
@@ -314,25 +317,6 @@ def get_contract_methods(  # noqa: C901
                     method_structs.append(abi_struct)
                     parameter_type_map[arg.name or f"arg{idx}"] = abi_struct.struct_class_name
 
-            used_arg_names: set[str] = set()
-            args: list[ContractArg] = []
-            for idx, arg in enumerate(method.args):
-                raw_arg_name = arg.name or f"arg{idx}"
-                arg_name = utils.get_unique_symbol_by_incrementing(
-                    used_arg_names,
-                    utils.sanitize_identifier(raw_arg_name, fallback=f"arg{idx}"),
-                )
-                args.append(
-                    ContractArg(
-                        name=arg_name,
-                        abi_type=arg.type,
-                        python_type=parameter_type_map.get(raw_arg_name)
-                        or get_type_for_value(arg.type, utils.IOType.INPUT),
-                        desc=arg.desc,
-                        has_default=arg.default_value is not None,
-                    )
-                )
-
             # Create ABIContractMethod
             abi = ABIContractMethod(
                 method=method.to_abi_method(),
@@ -343,7 +327,17 @@ def get_contract_methods(  # noqa: C901
                 else get_type_for_value(method.returns.type),
                 result_struct=result_struct,
                 structs=method_structs,
-                args=args,
+                args=[
+                    ContractArg(
+                        name=arg.name or f"arg{idx}",
+                        abi_type=arg.type,
+                        python_type=parameter_type_map.get(arg.name or f"arg{idx}")
+                        or get_type_for_value(arg.type, utils.IOType.INPUT),
+                        desc=arg.desc,
+                        has_default=arg.default_value is not None,
+                    )
+                    for idx, arg in enumerate(method.args)
+                ],
                 args_class_name=args_class_name,
                 deploy_args_class_name=f"Deploy[{args_class_name}]",
                 deploy_create_args_class_name=f"DeployCreate[{args_class_name}]",
@@ -400,8 +394,9 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
         deps = set()
         for field in struct_def:
             if isinstance(field.type, list):
-                continue
-            if field.type in all_struct_defs:
+                # Implicit nested structs can reference other structs too
+                deps.update(_get_struct_dependencies(field.type, all_struct_defs))
+            elif field.type in all_struct_defs:
                 deps.add(field.type)
         return deps
 
@@ -414,9 +409,10 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
         }
         if not ready:
             # Circular dependency or missing struct, process alphabetically as fallback
-            ready = {next(iter(unprocessed_structs))}
+            ready = {min(unprocessed_structs)}
 
-        for struct_name in ready:
+        # Process in a stable order, as it determines which struct gets a suffix when class names collide
+        for struct_name in sorted(ready):
             struct_def = app_spec.structs[struct_name]
             abi_struct = process_struct(
                 struct_name=struct_name,

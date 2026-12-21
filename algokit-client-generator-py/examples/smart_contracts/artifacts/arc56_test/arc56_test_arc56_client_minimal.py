@@ -56,7 +56,7 @@ def _init_dataclass(cls: type, data: dict) -> object:
     """
     field_values = {}
     for field in dataclasses.fields(cls):
-        field_value = data.get(field.name)
+        field_value = data.get(field.metadata.get("arc56_name", field.name))
         # Check if the field expects another dataclass and the value is a dict.
         if dataclasses.is_dataclass(field.type) and isinstance(field_value, dict):
             field_values[field.name] = _init_dataclass(typing.cast(type, field.type), field_value)
@@ -93,15 +93,6 @@ class FooUint16BarUint16:
     """Struct for { foo: uint16; bar: uint16 }"""
     foo: int
     bar: int
-
-
-_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
-    "Inputs": Inputs,
-    "InputsAdd": InputsAdd,
-    "InputsSubtract": InputsSubtract,
-    "Outputs": Outputs,
-    "{ foo: uint16; bar: uint16 }": FooUint16BarUint16,
-}
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -454,7 +445,7 @@ class _MapState(typing.Generic[_KeyType, _ValueType]):
 
     def get_value(self, key: _KeyType) -> _ValueType | None:
         """Get a value from the map by key"""
-        key_value = dataclasses.asdict(key) if dataclasses.is_dataclass(key) else key  # type: ignore
+        key_value = dataclasses.astuple(key) if dataclasses.is_dataclass(key) else key  # type: ignore
         value = self._state_accessor.get_map_value(self._map_name, key_value)
         if value is not None and self._struct_class and isinstance(value, dict):
             return _init_dataclass(self._struct_class, value)  # type: ignore
@@ -646,9 +637,12 @@ class Arc56TestClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
+            struct_classes: dict[str, typing.Type[typing.Any]] = {
+                "Outputs": Outputs,
+            }
+            struct_class = struct_classes.get(arc56_method.returns.struct)
             if struct_class:
-                return struct_class(**typing.cast(dict, decoded))
+                return typing.cast(typing.Any, _init_dataclass(struct_class, typing.cast(dict, decoded)))
         return decoded
 
 

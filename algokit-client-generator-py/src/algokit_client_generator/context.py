@@ -68,7 +68,6 @@ class GeneratorContext:
         self.used_module_symbols = {
             "_APP_SPEC_JSON",  # Used in app_spec.py to store raw JSON
             "APP_SPEC",  # Used throughout as algokit_utils.Arc56Contract instance
-            "_STRUCT_CLASSES",  # Used in typed_client.py to map ARC-56 struct names to generated classes
             "DeployCreate",  # Used in typed_factory.py for deployment types
             "Deploy",  # Used in typed_factory.py for deployment types
             "Composer",  # Used in composer.py for transaction composition
@@ -92,8 +91,9 @@ class GeneratorContext:
             "new_group",  # Method in typed_client.py for creating transaction groups
         }
 
+        # The contract name is only ever used as a prefix (e.g. f"{contract_name}Client"), so it may be empty
         self.contract_name = utils.get_unique_symbol_by_incrementing(
-            self.used_module_symbols, utils.get_class_name(self.app_spec.name)
+            self.used_module_symbols, utils.get_class_name_prefix(self.app_spec.name)
         )
 
         self.structs = get_all_structs(self.app_spec, self.used_module_symbols, self.sanitizer)

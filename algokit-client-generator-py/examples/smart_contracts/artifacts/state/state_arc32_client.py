@@ -56,7 +56,7 @@ def _init_dataclass(cls: type, data: dict) -> object:
     """
     field_values = {}
     for field in dataclasses.fields(cls):
-        field_value = data.get(field.name)
+        field_value = data.get(field.metadata.get("arc56_name", field.name))
         # Check if the field expects another dataclass and the value is a dict.
         if dataclasses.is_dataclass(field.type) and isinstance(field_value, dict):
             field_values[field.name] = _init_dataclass(typing.cast(type, field.type), field_value)
@@ -75,12 +75,6 @@ class Output:
     """Struct for Output"""
     message: str
     result: int
-
-
-_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {
-    "Input": Input,
-    "Output": Output,
-}
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -1542,9 +1536,12 @@ class StateClient:
             arc56_method.returns and
             arc56_method.returns.struct and
             isinstance(decoded, dict)):
-            struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
+            struct_classes: dict[str, typing.Type[typing.Any]] = {
+                "Output": Output,
+            }
+            struct_class = struct_classes.get(arc56_method.returns.struct)
             if struct_class:
-                return struct_class(**typing.cast(dict, decoded))
+                return typing.cast(typing.Any, _init_dataclass(struct_class, typing.cast(dict, decoded)))
         return decoded
 
 

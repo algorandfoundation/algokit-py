@@ -1,4 +1,3 @@
-import json
 import keyword
 import re
 from collections.abc import Iterable
@@ -14,6 +13,10 @@ if TYPE_CHECKING:
 
 
 NEW_LINE = "\n"
+
+# Dataclass field metadata key recording a struct field's ARC-56 name, when it differs from the Python field name.
+# Must match the key read by the generated _init_dataclass helper (see generators/helpers.py)
+STRUCT_FIELD_NAME_METADATA_KEY = "arc56_name"
 
 
 class Sanitizer(Protocol):
@@ -81,6 +84,28 @@ def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
     return safe_value
 
 
+def get_safe_field_names(names: list[str]) -> list[str]:
+    """Convert names to unique, safe Python identifiers for use as (dataclass) field names.
+
+    Names that are already safe identifiers are kept as is (and take precedence), other names are converted with
+    to_safe_identifier and made unique by adding a numeric suffix if needed.
+    """
+    used = {name for name in names if is_safe_identifier(name)}
+    result = []
+    for name in names:
+        if is_safe_identifier(name):
+            result.append(name)
+            continue
+        base_name = to_safe_identifier(name)
+        safe_name, suffix = base_name, 0
+        while safe_name in used:
+            suffix += 1
+            safe_name = f"{base_name}{suffix}"
+        used.add(safe_name)
+        result.append(safe_name)
+    return result
+
+
 def sanitize_identifier(value: str, *, fallback: str = "identifier") -> str:
     """Return value unchanged if it is a safe identifier, otherwise return a safe identifier.
 
@@ -102,7 +127,15 @@ def sanitize_identifier(value: str, *, fallback: str = "identifier") -> str:
 
 def escape_string_literal_content(value: str) -> str:
     """Escape arbitrary text so it can be embedded inside a double-quoted Python string literal."""
-    return json.dumps(str(value), ensure_ascii=True)[1:-1]
+    escaped = []
+    for char in str(value):
+        if char in ('"', "\\"):
+            escaped.append(f"\\{char}")
+        elif char.isprintable():
+            escaped.append(char)
+        else:
+            escaped.append(char.encode("unicode_escape").decode("ascii"))
+    return "".join(escaped)
 
 
 class BaseSanitizer:
@@ -210,6 +243,13 @@ def get_class_name(name: str, string_suffix: str = "") -> str:
         suffix = sanitizer.make_safe_type_identifier(string_suffix)
         return f"{base_name}{suffix}"
     return base_name
+
+
+def get_class_name_prefix(name: str) -> str:
+    """Like get_class_name, but may return an empty string (only valid when followed by a suffix)"""
+    return to_safe_identifier(
+        to_pascal_case(DefaultSanitizer().replace_invalid_with_underscore(name)), allow_empty=True
+    )
 
 
 def get_method_name(name: str, string_suffix: str = "") -> str:

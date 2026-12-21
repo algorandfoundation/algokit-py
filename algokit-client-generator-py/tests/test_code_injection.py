@@ -1,198 +1,340 @@
+"""Regression tests ensuring values from untrusted ARC-32/ARC-56 app specs can't inject code into generated clients."""
+
 import ast
 import copy
 import json
-import pathlib
-from typing import cast
+from collections.abc import Callable
+from typing import Any
 
+import algokit_utils
 import pytest
-from algokit_utils import Arc56Contract
 
-from algokit_client_generator import utils
 from algokit_client_generator.context import GeneratorContext
 from algokit_client_generator.generator import generate
+from algokit_client_generator.utils import docstring_content, is_safe_identifier, string_literal, to_safe_identifier
 from algokit_client_generator.writer import render
 
+# Any occurrence of this name as code (rather than inside a string/docstring) means attacker controlled text escaped
+# out of a string literal, docstring or identifier and became code.
 MARKER = "INJECTED_MARKER"
 
 PAYLOADS = [
-    f'""" ); {MARKER}(); #',
-    f"x'); {MARKER}(); ('",
-    f'x"); {MARKER}(); ("',
-    f"x\\'); {MARKER}(); //",
-    f'x\\"); {MARKER}(); //',
-    f'x\n""";\n{MARKER}()\n#',
-    f"x'] ; {MARKER}(); ['",
-    f'x"] ; {MARKER}(); ["',
-    f"x: int }}; {MARKER}(); class Q: pass #",
+    f'"""; {MARKER}(); """',
+    f'x"; {MARKER}(); "',
+    f"x'; {MARKER}(); '",
+    f'x\\"; {MARKER}(); #',
+    "x\\",
+    f'x\\"""\n{MARKER}()\n"""',
+    f"x\n{MARKER}()\n",
+    f"x: int\n{MARKER}()\ny",
+    f"x\r\n{MARKER}()\r\n",
+    f"x\r{MARKER}()\r",
+    f"x\u2028{MARKER}()\u2029",
+    f"x\x0c{MARKER}()\x0b",
+    f'x"]; {MARKER}(); ["',
+    f'x": int, **{{{MARKER}(): 1}}, "y',
+    f"x = {MARKER}()",
+    f"x\x00{MARKER}()",
+    f"{MARKER}()",
     "class",
-    "1bad",
-    "bad name",
+    "None",
+    "__debug__",
+    "1abc",
+    "",
+]
+
+OPTION_VARIANTS = [
+    {"preserve_names": False, "mode": "full"},
+    {"preserve_names": True, "mode": "full"},
+    {"preserve_names": False, "mode": "minimal"},
+    {"preserve_names": True, "mode": "minimal"},
 ]
 
 
-def _base_spec() -> dict:
-    path = (
-        pathlib.Path(__file__).parent.parent
-        / "examples"
-        / "smart_contracts"
-        / "artifacts"
-        / "state"
-        / "State.arc56.json"
-    )
-    return cast(dict, json.loads(path.read_text()))
-
-
-def _malicious_spec(payload: str) -> dict:
-    spec = copy.deepcopy(_base_spec())
-    spec["name"] = f"App{payload}"
-    spec["structs"][f"S{payload}"] = [
-        {"name": f"field{payload}", "type": "uint64"},
-        {"name": payload, "type": "string"},
-    ]
-    spec["methods"] = [
-        {
-            "name": f"call{payload}",
-            "desc": f"desc {payload}",
-            "args": [
-                {"type": "uint64", "name": f"arg{payload}", "desc": payload},
-                {"type": "uint64", "name": payload},
-            ],
-            "returns": {"type": "(uint64)", "struct": f"S{payload}"},
-            "actions": {
-                "call": ["NoOp", "OptIn", "CloseOut", "UpdateApplication", "DeleteApplication"],
-                "create": ["NoOp"],
+def _malicious_spec(p: str) -> dict[str, Any]:
+    struct_name = f"S{p}"
+    inner_struct_name = f"Inner{p}"
+    struct_type = "(uint64,string,(string,(uint64)))"
+    structs: dict[str, list[dict[str, Any]]] = {
+        struct_name: [
+            {"name": f"field{p}", "type": "uint64"},
+            {"name": p, "type": "string"},
+            # Implicit nested struct, which also references another struct by name
+            {
+                "name": f"nested{p}",
+                "type": [{"name": f"inner{p}", "type": "string"}, {"name": f"ref{p}", "type": inner_struct_name}],
             },
-            "events": [],
-        },
-        {
-            "name": "readonly",
-            "args": [{"type": "(uint64)", "struct": f"S{payload}", "name": "a"}],
-            "returns": {"type": "(uint64)", "struct": f"S{payload}"},
-            "readonly": True,
-            "actions": {"call": ["NoOp"], "create": []},
-            "events": [],
-        },
-    ]
-    spec["bareActions"] = {
-        "call": ["NoOp", "UpdateApplication", "DeleteApplication"],
-        "create": ["NoOp", "OptIn"],
+        ],
+        inner_struct_name: [{"name": f"inner{p}", "type": "uint64"}],
+        f"Other{p}": [{"name": f"ref{p}", "type": struct_name}],
     }
-    spec["state"] = {
-        "schema": {"global": {"ints": 1, "bytes": 1}, "local": {"ints": 1, "bytes": 0}},
-        "keys": {
-            "global": {
-                f"g{payload}": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "Zw=="},
-                payload: {"keyType": "AVMString", "valueType": f"S{payload}", "key": "Z2I="},
+    return {
+        "arcs": [],
+        "name": f"App{p}",
+        "desc": f"desc{p}",
+        "structs": structs,
+        "methods": [
+            {
+                "name": f"create{p}",
+                "desc": f"method desc {p}",
+                "args": [{"type": struct_type, "struct": struct_name, "name": f"arg{p}", "desc": f"d{p}"}],
+                "returns": {"type": struct_type, "struct": struct_name, "desc": f"returns {p}"},
+                "actions": {"create": ["NoOp"], "call": []},
             },
-            "local": {
-                f"l{payload}": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "bA=="},
+            {
+                "name": f"call{p}",
+                "args": [{"type": "uint64", "name": f"a{p}"}, {"type": "pay", "name": p}],
+                "returns": {"type": "uint64"},
+                "actions": {
+                    "create": ["OptIn"],
+                    "call": ["NoOp", "OptIn", "CloseOut", "UpdateApplication", "DeleteApplication"],
+                },
             },
-            "box": {
-                f"b{payload}": {
-                    "keyType": "AVMString",
-                    "valueType": f"S{payload}",
-                    "key": "Yg==",
+            # Overloaded method, so the full signature is used as the unique name
+            {
+                "name": f"call{p}",
+                "args": [{"type": "string", "name": f"b{p}"}],
+                "returns": {"type": "void"},
+                "actions": {"create": [], "call": ["NoOp"]},
+            },
+            {
+                "name": f"readonly{p}",
+                "args": [{"type": "uint64"}],
+                "returns": {"type": "uint64"},
+                "readonly": True,
+                "actions": {"create": [], "call": ["NoOp"]},
+            },
+        ],
+        "state": {
+            "schema": {"global": {"ints": 1, "bytes": 1}, "local": {"ints": 1, "bytes": 0}},
+            "keys": {
+                "global": {
+                    f"g{p}": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "Zw==", "desc": f"d{p}"},
+                    f"gb{p}": {"keyType": "AVMString", "valueType": "AVMBytes", "key": "Z2I="},
+                },
+                "local": {f"l{p}": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "bA=="}},
+                "box": {f"b{p}": {"keyType": "AVMString", "valueType": struct_name, "key": "Yg=="}},
+            },
+            "maps": {
+                "global": {},
+                "local": {},
+                "box": {
+                    f"m{p}": {"keyType": "uint64", "valueType": "AVMBytes", "prefix": "bQ==", "desc": f"d{p}"},
+                    f"ms{p}": {"keyType": struct_name, "valueType": struct_name, "prefix": "bXM="},
                 },
             },
         },
-        "maps": {
-            "global": {},
-            "local": {},
-            "box": {
-                f"m{payload}": {
-                    "keyType": "uint64",
-                    "valueType": "AVMBytes",
-                    "prefix": "bQ==",
-                },
-                payload: {
-                    "keyType": "uint64",
-                    "valueType": f"S{payload}",
-                    "prefix": "cQ==",
-                },
-            },
-        },
+        "bareActions": {"create": ["NoOp"], "call": ["NoOp", "UpdateApplication", "DeleteApplication"]},
     }
-    return spec
 
 
-def _generate_code(spec: dict, *, preserve_names: bool, mode: str) -> str:
-    arc56 = Arc56Contract.from_json(json.dumps(spec))
-    context = GeneratorContext(arc56, preserve_names=preserve_names, mode=mode)
+def _to_arc56(spec: dict[str, Any]) -> algokit_utils.Arc56Contract:
+    return algokit_utils.Arc56Contract.from_json(json.dumps(spec))
+
+
+def _generate_code(spec: dict[str, Any], *, preserve_names: bool = False, mode: str = "full") -> str:
+    context = GeneratorContext(_to_arc56(spec), preserve_names=preserve_names, mode=mode)
     return render(generate(context))
 
 
-def _find_marker_identifiers(code: str) -> list[str]:
-    tree = ast.parse(code)
+def _code_references_to_marker(tree: ast.AST) -> list[str]:
+    """Find any use of the marker as a name, attribute, definition or argument (i.e. as code, not as string data)"""
     found = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Name) and node.id == MARKER:
-            found.append(f"Name:{node.id}")
-        elif isinstance(node, ast.Attribute) and node.attr == MARKER:
-            found.append(f"Attribute:{node.attr}")
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == MARKER:
-            found.append(f"Def:{node.name}")
+        match node:
+            case ast.Name(id=name) | ast.Attribute(attr=name) | ast.arg(arg=name) | ast.keyword(arg=name):
+                pass
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) | ast.ClassDef(name=name):
+                pass
+            case _:
+                continue
+        if name == MARKER:
+            found.append(ast.dump(node))
     return found
 
 
+@pytest.mark.parametrize("options", OPTION_VARIANTS, ids=lambda o: f"{o['mode']}-preserve_names={o['preserve_names']}")
 @pytest.mark.parametrize("payload", PAYLOADS)
-@pytest.mark.parametrize("preserve_names", [False, True])
-@pytest.mark.parametrize("mode", ["full", "minimal"])
 def test_generated_client_is_not_vulnerable_to_code_injection(
-    payload: str, *, preserve_names: bool, mode: str
+    payload: str, options: dict[str, Any], import_generated: Callable[[str], Any]
 ) -> None:
-    code = _generate_code(_malicious_spec(payload), preserve_names=preserve_names, mode=mode)
-    assert _find_marker_identifiers(code) == []
-    compile(code, "<generated>", "exec")
+    code = _generate_code(_malicious_spec(payload), **options)
+
+    # The generated code must be valid Python, with the payload only ever appearing in string data
+    tree = ast.parse(code)
+    assert _code_references_to_marker(tree) == []
+
+    # Importing the generated client (which evaluates every class body) must not execute the payload
+    import_generated(code)
 
 
-@pytest.mark.parametrize("action", [f"NoOp}}; {MARKER}(); {{", "Bogus", 42])
-def test_rejects_invalid_on_complete_action(action: object) -> None:
+def _set_app_name(spec: dict[str, Any], value: str) -> None:
+    spec["name"] = value
+
+
+def _set_struct_name(spec: dict[str, Any], value: str) -> None:
+    spec["structs"][value] = spec["structs"].pop("Otherx")
+
+
+def _set_arg_name(spec: dict[str, Any], value: str) -> None:
+    spec["methods"][1]["args"][0]["name"] = value
+
+
+def _set_struct_field_name(spec: dict[str, Any], value: str) -> None:
+    spec["structs"]["Sx"][0]["name"] = value
+
+
+def _set_state_key_name(spec: dict[str, Any], value: str) -> None:
+    spec["state"]["keys"]["global"][value] = spec["state"]["keys"]["global"].pop("gx")
+
+
+# Targeted payloads that produced valid Python which executed the payload when the generated client was imported
+TARGETED_EXPLOITS = [
+    pytest.param(_set_app_name, f'x"""; {MARKER}(); """', id="app name docstring"),
+    pytest.param(_set_struct_name, f'x"""; {MARKER}(); """', id="struct name docstring"),
+    pytest.param(_set_arg_name, f"x: int = {MARKER}(); y", id="method arg name"),
+    pytest.param(_set_struct_field_name, f"x: int = {MARKER}(); y", id="struct field name"),
+    pytest.param(_set_state_key_name, f"x: int = {MARKER}(); y", id="state key name"),
+]
+
+
+@pytest.mark.parametrize(("mutate", "payload"), TARGETED_EXPLOITS)
+def test_targeted_exploits_are_not_executed_on_import(
+    mutate: Callable[[dict[str, Any], str], None], payload: str, import_generated: Callable[[str], Any]
+) -> None:
     spec = _malicious_spec("x")
-    spec["bareActions"]["create"] = [action]
-    with pytest.raises(ValueError, match="unknown OnComplete action"):
-        _generate_code(spec, preserve_names=False, mode="full")
+    mutate(spec, payload)
+    code = _generate_code(spec)
+    assert _code_references_to_marker(ast.parse(code)) == []
+    import_generated(code)
 
 
-def test_non_identifier_state_keys_use_functional_typeddict() -> None:
-    payload = 'bad key" )'
+def test_generated_client_preserves_untrusted_values_as_data(import_generated: Callable[[str], Any]) -> None:
+    payload = f'"""\\\n{MARKER}() # \'"'
     spec = _malicious_spec(payload)
-    code = _generate_code(spec, preserve_names=False, mode="full")
-    assert "GlobalStateValue = typing.TypedDict(" in code
-    compile(code, "<generated>", "exec")
+    code = _generate_code(spec)
+    module = import_generated(code)
+
+    app_name = f"App{payload}"
+    client_class = next(v for k, v in vars(module).items() if k.startswith("App") and k.endswith("Client"))
+    assert client_class.__doc__ == f"Client for interacting with {app_name} smart contract"
+    assert module.APP_SPEC.name == app_name
+
+    # TypedDicts with keys that aren't valid identifiers use the functional syntax, preserving the exact key names
+    assert set(module.GlobalStateValue.__annotations__) == set(spec["state"]["keys"]["global"])
+    assert set(module.BoxStateValue.__annotations__) == set(spec["state"]["keys"]["box"])
+
+    # Method signatures are emitted as exact string literals
+    arc56 = _to_arc56(spec)
+    signatures = {m.to_abi_method().get_signature() for m in arc56.methods if m.args}
+    args_signatures = {
+        cls.abi_method_signature.fget(None)
+        for name, cls in vars(module).items()
+        if name.endswith("Args") and isinstance(cls, type) and hasattr(cls, "abi_method_signature")
+    }
+    assert args_signatures == signatures
 
 
-def test_decode_return_value_uses_static_struct_map() -> None:
-    code = _generate_code(_malicious_spec("x"), preserve_names=False, mode="full")
-    assert "_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]]" in code
-    assert "_STRUCT_CLASSES.get(arc56_method.returns.struct)" in code
-    assert "globals().get(arc56_method.returns.struct)" not in code
+def test_struct_return_values_are_resolved_via_static_mapping() -> None:
+    payload = f'"; {MARKER}(); "'
+    code = _generate_code(_malicious_spec(payload))
+    assert "globals()" not in code
+    assert f"{string_literal('S' + payload)}: SInjectedMarker" in code
 
 
-def test_string_and_docstring_escaping_round_trips() -> None:
-    values = [
-        'a"b',
-        "a'b",
-        "a\\b",
-        "a\\\nb",
-        'a"""b',
-        "a\nb",
-        "a\r\nb",
-        "a\u2028b\u2029c",
-        "a\x00b",
-        "",
-    ]
-    for value in values:
-        code = f"x = {utils.string_literal(value)}"
-        namespace: dict[str, object] = {}
-        exec(compile(code, "<string>", "exec"), namespace)
-        assert namespace["x"] == value
+def test_valid_identifiers_are_preserved() -> None:
+    spec = _malicious_spec("x")
+    spec["state"]["keys"]["global"] = {
+        "someKey": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "Zw=="},
+        "type": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "dA=="},
+    }
+    code = _generate_code(spec)
+    assert "class GlobalStateValue(typing.TypedDict):" in code
+    assert "    someKey: int\n" in code
+    assert "    type: int\n" in code
+    assert "    fieldx: int\n" in code
+    assert "    argx: Sx\n" in code
 
-        doc_code = f"def f():\n    {utils.docstring_literal(value)}\n"
-        namespace = {}
-        exec(compile(doc_code, "<doc>", "exec"), namespace)
-        assert namespace["f"].__doc__ == value
 
-        namespace = {}
-        rendered = render(utils.docstring(value))
-        exec(compile(rendered, "<doc-render>", "exec"), namespace)
-        assert namespace["__doc__"] == value
+@pytest.mark.parametrize(
+    "actions",
+    [
+        {"create": ["NoOp"], "call": [f"NoOp]; {MARKER}(); #"]},
+        {"create": [f"NoOp]; {MARKER}(); #"], "call": []},
+        {"create": ["Bogus"], "call": []},
+        {"create": [], "call": [42]},
+    ],
+)
+def test_invalid_on_complete_actions_are_rejected(actions: dict[str, list[Any]]) -> None:
+    bare_spec = _malicious_spec("x")
+    bare_spec["bareActions"] = actions
+    with pytest.raises(ValueError, match="unknown OnComplete action"):
+        _generate_code(bare_spec)
+
+    method_spec = _malicious_spec("x")
+    method_spec["methods"][1]["actions"] = copy.deepcopy(actions)
+    with pytest.raises(ValueError, match="unknown OnComplete action"):
+        _generate_code(method_spec)
+
+
+TRICKY_STRINGS = [
+    'a"b',
+    "a'b",
+    "a\\b",
+    "a\\",
+    '"',
+    '""',
+    '"""',
+    "\\'",
+    'a\\"""b',
+    "a\nb",
+    "a\r\nb",
+    "a\rb",
+    "a\u2028b\u2029c",
+    "a\x00b",
+    "a\x0b\x0c\x1c\x85b",
+    "\ud800",
+    "unicode \u00e9\u4e2d\U0001f600",
+    "",
+]
+
+
+@pytest.mark.parametrize("value", TRICKY_STRINGS)
+def test_string_literal_round_trips(value: str) -> None:
+    literal = string_literal(value)
+    assert "\n" not in literal
+    assert "\r" not in literal
+    assert ast.literal_eval(literal) == value
+
+
+@pytest.mark.parametrize("value", TRICKY_STRINGS)
+def test_docstring_content_round_trips(value: str) -> None:
+    source = f'def f():\n    """{docstring_content(value)}"""\n'
+    tree = ast.parse(source)
+    func = tree.body[0]
+    assert isinstance(func, ast.FunctionDef)
+    assert len(func.body) == 1
+    assert ast.get_docstring(func, clean=False) == value
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("valid_name", "valid_name"),
+        ("camelCase", "camelCase"),
+        ("type", "type"),
+        ("class", "class_"),
+        ("None", "None_"),
+        ("__debug__", "__debug___"),
+        ("1abc", "_1abc"),
+        ("", "_"),
+        ("a b-c", "a_b_c"),
+        (f"x\n{MARKER}()", f"x_{MARKER}_"),
+        ("caf\u00e9", "caf_"),
+        ("\u212a", "_"),  # Kelvin sign, which matches [a-z] when case-insensitive
+    ],
+)
+def test_to_safe_identifier(value: str, expected: str) -> None:
+    result = to_safe_identifier(value)
+    assert result == expected
+    assert is_safe_identifier(result)

@@ -9,7 +9,7 @@ from algokit_client_generator import utils
 from algokit_client_generator.context import GeneratorContext
 from algokit_client_generator.document import DocumentParts, Part
 from algokit_client_generator.generators.helpers import get_abi_method_operations
-from algokit_client_generator.spec import ABIStruct, ContractMethod
+from algokit_client_generator.spec import ABIStruct, ABIStructField, ContractMethod
 
 APPL_TYPE_TXNS = [algosdk.abi.ABITransactionType.APPL, algosdk.abi.ABITransactionType.ANY]
 
@@ -392,19 +392,12 @@ class {data_class_name}:
 """)
         yield Part.IncIndent
 
-        used_arg_names: set[str] = set()
-        arg_names = [
-            utils.get_unique_symbol_by_incrementing(
-                used_arg_names,
-                utils.sanitize_identifier(arg.name, fallback=f"arg{idx}"),
-            )
-            for idx, arg in enumerate(method.abi.args)
-        ]
-        for idx, arg in enumerate(method.abi.args):
+        arg_names = utils.get_safe_field_names([arg.name for arg in method.abi.args])
+        for idx, (arg, arg_name) in enumerate(zip(method.abi.args, arg_names, strict=True)):
             # Make arg optional if it has default or is in optional_args set
             is_optional = arg.has_default or idx in optional_arg_indexes
             python_type = f"{arg.python_type} | None = None" if is_optional else arg.python_type
-            yield f"{arg_names[idx]}: {python_type}"
+            yield f"{arg_name}: {python_type}"
         yield Part.Gap1
         signature_literal = utils.string_literal(method.abi.method.get_signature())
         yield f"""@property
@@ -596,9 +589,15 @@ def generate_decode_return_value(context: GeneratorContext) -> DocumentParts:
     overloads = []
     return_types = set()  # Track all possible return types
 
+    # Static mapping of ARC-56 struct names to their generated dataclasses, used to decode struct return values
+    struct_classes: dict[str, str] = {}
+
     for method in context.methods.all_abi_methods:
         if not method.abi:
             continue
+
+        if method.abi.result_struct:
+            struct_classes[method.abi.result_struct.abi_name] = method.abi.result_struct.struct_class_name
 
         return_type = method.abi.python_type
         signature = method.abi.method.get_signature()
@@ -638,6 +637,14 @@ def decode_return_value(
 ) -> {base_union} | None: ...
 """)
 
+    struct_classes_str = (
+        "{\n            "
+        + ",\n            ".join(f"{utils.string_literal(k)}: {v}" for k, v in sorted(struct_classes.items()))
+        + ",\n        }"
+        if struct_classes
+        else "{}"
+    )
+
     # Then generate the actual implementation
     implementation = f"""
 def decode_return_value(
@@ -657,9 +664,10 @@ def decode_return_value(
         arc56_method.returns and
         arc56_method.returns.struct and
         isinstance(decoded, dict)):
-        struct_class = _STRUCT_CLASSES.get(arc56_method.returns.struct)
+        struct_classes: dict[str, typing.Type[typing.Any]] = {struct_classes_str}
+        struct_class = struct_classes.get(arc56_method.returns.struct)
         if struct_class:
-            return struct_class(**typing.cast(dict, decoded))
+            return typing.cast(typing.Any, _init_dataclass(struct_class, typing.cast(dict, decoded)))
     return decoded
 """
 
@@ -682,73 +690,77 @@ def new_group(self) -> "{context.contract_name}Composer":
 """)
 
 
-def generate_struct_classes_map(context: GeneratorContext) -> DocumentParts:
-    """Generate a static map from ARC-56 struct names to generated dataclass classes"""
-    entries = [
-        f"    {utils.string_literal(struct_name)}: {struct_info.struct_class_name},"
-        for struct_name, struct_info in context.structs.items()
-    ]
-    if entries:
-        map_body = "{\n" + "\n".join(entries) + "\n}"
-    else:
-        map_body = "{}"
-    yield utils.indented(f"""
-_STRUCT_CLASSES: dict[str, typing.Type[typing.Any]] = {map_body}
-""")
+def _get_field_struct(context: GeneratorContext, field: ABIStructField) -> ABIStruct:
+    """Get the struct for a nested struct field"""
+    if field.is_implicit and field.nested_struct:
+        return field.nested_struct
+    # Structs referenced by name are looked up by their ARC-56 name (not their generated class name)
+    if isinstance(field.abi_type, str) and field.abi_type in context.structs:
+        return context.structs[field.abi_type]
+    raise ValueError(f"Nested struct {field.python_type} not found in context")
 
 
-def generate_structs(context: GeneratorContext) -> DocumentParts:
+def _get_all_struct_definitions(context: GeneratorContext) -> list[ABIStruct]:
+    """Get all structs to generate, including implicit nested structs, in a stable order"""
+    entries: list[tuple[str, ABIStruct]] = []
+
+    def add(key: str, struct: ABIStruct) -> None:
+        entries.append((key, struct))
+        for field in struct.fields:
+            if field.is_implicit and field.nested_struct:
+                add(field.nested_struct.struct_class_name, field.nested_struct)
+
+    for key, struct in context.structs.items():
+        add(key, struct)
+    return [struct for _, struct in sorted(entries, key=lambda entry: entry[0])]
+
+
+def _generate_struct_fields(fields: list[ABIStructField]) -> Iterator[str]:
+    """Generate dataclass fields for struct fields, mapping each field back to its ARC-56 name where needed"""
+    for field, field_name in zip(fields, utils.get_safe_field_names([f.name for f in fields]), strict=True):
+        # Fields whose name had to be changed (or that would be name-mangled) record their ARC-56 name in the field
+        # metadata, which _init_dataclass uses to read the field's value from ARC-56 struct dicts
+        if field_name != field.name or field.name.startswith("__"):
+            metadata_key = utils.string_literal(utils.STRUCT_FIELD_NAME_METADATA_KEY)
+            metadata = f"{{{metadata_key}: {utils.string_literal(field.name)}}}"
+            yield f"{field_name}: {field.python_type} = dataclasses.field(metadata={metadata})"
+        else:
+            yield f"{field_name}: {field.python_type}"
+
+
+def generate_structs(context: GeneratorContext) -> Iterator[DocumentParts]:
     """Generate struct classes for ABI structs"""
     # Track generated structs by their class name to avoid duplicates
     generated_structs: set[str] = set()
+    in_progress: set[str] = set()
 
-    for struct in context.structs.values():
-        # First generate any nested struct classes
+    def generate_struct(struct: ABIStruct) -> Iterator[DocumentParts]:
+        if struct.struct_class_name in generated_structs:
+            return
+        if struct.struct_class_name in in_progress:
+            raise ValueError(f"Circular struct reference involving {struct.abi_name}")
+        in_progress.add(struct.struct_class_name)
+
+        # First generate any nested struct classes, as they're referenced by this struct's fields
         for field in struct.fields:
             if field.is_nested:
-                nested_struct = context.structs.get(field.python_type)
-                if not nested_struct:
-                    raise ValueError(f"Nested struct {field.python_type} not found in context")
-                # Only generate if we haven't seen this nested struct before
-                if nested_struct.struct_class_name not in generated_structs:
-                    yield Part.Gap1
-                    generated_structs.add(nested_struct.struct_class_name)
-                    nested_docstring = utils.docstring_literal(f"Struct for {nested_struct.abi_name}")
-                    yield utils.indented(f"""
-@dataclasses.dataclass(frozen=True)
-class {nested_struct.struct_class_name}:
-    {nested_docstring}
-""")
-                    yield Part.IncIndent
-                    used_nested_field_names: set[str] = set()
-                    for nested_field in nested_struct.fields:
-                        field_name = utils.get_unique_symbol_by_incrementing(
-                            used_nested_field_names,
-                            utils.sanitize_identifier(nested_field.name, fallback="field"),
-                        )
-                        yield f"{field_name}: {nested_field.python_type}"
-                    yield Part.DecIndent
-                    yield Part.Gap1
+                yield from generate_struct(_get_field_struct(context, field))
 
-        # Then generate the main struct class if we haven't already
-        if struct.struct_class_name not in generated_structs:
-            yield Part.Gap1
-            generated_structs.add(struct.struct_class_name)
-            struct_docstring = utils.docstring_literal(f"Struct for {struct.abi_name}")
-            yield utils.indented(f"""
+        in_progress.discard(struct.struct_class_name)
+        generated_structs.add(struct.struct_class_name)
+        yield Part.Gap1
+        struct_docstring = utils.docstring_literal(f"Struct for {struct.abi_name}")
+        yield utils.indented(f"""
 @dataclasses.dataclass(frozen=True)
 class {struct.struct_class_name}:
     {struct_docstring}
 """)
-            yield Part.IncIndent
-            used_field_names: set[str] = set()
-            for field in struct.fields:
-                field_name = utils.get_unique_symbol_by_incrementing(
-                    used_field_names,
-                    utils.sanitize_identifier(field.name, fallback="field"),
-                )
-                yield f"{field_name}: {field.python_type}"
-            yield Part.DecIndent
+        yield Part.IncIndent
+        yield from _generate_struct_fields(struct.fields)
+        yield Part.DecIndent
+
+    for struct in _get_all_struct_definitions(context):
+        yield from generate_struct(struct)
 
 def _generate_state_typeddict(
     state_type: str, keys: dict, class_name: str, structs: dict[str, "ABIStruct"]
@@ -995,7 +1007,7 @@ class _MapState(typing.Generic[_KeyType, _ValueType]):
 
     def get_value(self, key: _KeyType) -> _ValueType | None:
         \"\"\"Get a value from the map by key\"\"\"
-        key_value = dataclasses.asdict(key) if dataclasses.is_dataclass(key) else key  # type: ignore
+        key_value = dataclasses.astuple(key) if dataclasses.is_dataclass(key) else key  # type: ignore
         value = self._state_accessor.get_map_value(self._map_name, key_value)
         if value is not None and self._struct_class and isinstance(value, dict):
             return _init_dataclass(self._struct_class, value)  # type: ignore
@@ -1009,8 +1021,6 @@ def generate_typed_client(context: GeneratorContext) -> DocumentParts:
     # Generate structs
     yield Part.Gap2
     yield generate_structs(context)
-    yield Part.Gap2
-    yield generate_struct_classes_map(context)
 
     # Generate supporting classes
     yield Part.Gap2
