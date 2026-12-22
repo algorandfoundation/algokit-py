@@ -84,7 +84,7 @@ def _generate_common_method_params(  # noqa: C901
         args_meta.reverse()
 
         tuple_type = f"tuple[{', '.join(args_meta)}]"
-        args_type = f"{tuple_type} | {context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args"
+        args_type = f"{tuple_type} | {utils.get_args_class_name(method.abi.client_method_name, context.sanitizer)}"
 
         # Make entire args parameter optional if all args have defaults
         if all(arg.has_default for arg in method.abi.args):
@@ -382,7 +382,7 @@ def generate_structs_for_args(context: GeneratorContext) -> DocumentParts:
             if not has_appl_to_right and is_appl_type:
                 has_appl_to_right = True
 
-        data_class_name = f"{context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args"
+        data_class_name = utils.get_args_class_name(method.abi.client_method_name, context.sanitizer)
 
         arg_docstring = utils.docstring_literal(f"Dataclass for {method.abi.client_method_name} arguments")
         yield utils.indented(f"""
@@ -715,7 +715,9 @@ def _get_all_struct_definitions(context: GeneratorContext) -> list[ABIStruct]:
 
 def _generate_struct_fields(fields: list[ABIStructField]) -> Iterator[str]:
     """Generate dataclass fields for struct fields, mapping each field back to its ARC-56 name where needed"""
-    for field, field_name in zip(fields, utils.get_safe_field_names([f.name for f in fields]), strict=True):
+    # Changed names are assigned a value in the class body, so must not shadow the types of the fields
+    field_names = utils.get_safe_field_names([f.name for f in fields], avoid={f.python_type for f in fields})
+    for field, field_name in zip(fields, field_names, strict=True):
         # Fields whose name had to be changed (or that would be name-mangled) record their ARC-56 name in the field
         # metadata, which _init_dataclass uses to read the field's value from ARC-56 struct dicts
         if field_name != field.name or field.name.startswith("__"):

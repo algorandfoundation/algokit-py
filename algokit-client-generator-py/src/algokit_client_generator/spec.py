@@ -1,4 +1,3 @@
-import copy
 import dataclasses
 import json
 import typing
@@ -208,19 +207,13 @@ def process_struct_field(  # noqa: PLR0913
 
 def process_struct(  # noqa: PLR0913
     struct_name: str,
+    struct_class_name: str,
     struct_def: list[StructField],
     used_module_symbols: set[str],
     io_type: utils.IOType = utils.IOType.OUTPUT,
     structs: dict[str, "ABIStruct"] | None = None,
-    sanitizer: utils.Sanitizer | None = None,
 ) -> ABIStruct:
     """Process a struct definition, including nested structs"""
-    sanitized_name = utils.get_struct_name(struct_name)
-
-    struct_class_name = utils.get_unique_symbol_by_incrementing(
-        used_module_symbols, utils.get_class_name(sanitized_name), sanitizer=sanitizer
-    )
-
     fields = [
         process_struct_field(field, used_module_symbols, struct_class_name, io_type, structs) for field in struct_def
     ]
@@ -232,41 +225,9 @@ def process_struct(  # noqa: PLR0913
     )
 
 
-def get_all_structs(  # noqa: C901
-    app_spec: Arc56Contract,
-    used_module_symbols: set[str],
-    sanitizer: utils.Sanitizer | None = None,
-) -> dict[str, ABIStruct]:
+def get_all_structs(app_spec: Arc56Contract, used_module_symbols: set[str]) -> dict[str, ABIStruct]:
     """Extract all structs from app spec, whether used in methods or not"""
-    flat_structs: dict[str, ABIStruct] = _flatten_structs_from_spec(app_spec, used_module_symbols)
-    structs: dict[str, ABIStruct] = copy.deepcopy(flat_structs)
-
-    def get_or_create_struct(struct_name: str, io_type: utils.IOType = utils.IOType.OUTPUT) -> ABIStruct:
-        if struct_name not in structs:
-            if struct_name not in app_spec.structs:
-                raise ValueError(f"Referenced struct {struct_name} not found in app spec")
-            struct_def = app_spec.structs[struct_name]
-            abi_struct = process_struct(struct_name, struct_def, used_module_symbols, io_type, structs, sanitizer)
-            structs[struct_name] = abi_struct
-        return structs[struct_name]
-
-    # Process structs from global/local/box maps
-    for maps in (app_spec.state.maps.global_state, app_spec.state.maps.local_state, app_spec.state.maps.box):
-        for map_info in maps.values():
-            if map_info.value_type in app_spec.structs:
-                get_or_create_struct(map_info.value_type)
-            if map_info.key_type in app_spec.structs:
-                get_or_create_struct(map_info.key_type, utils.IOType.INPUT)
-
-    # Process structs from state keys
-    for keys in (app_spec.state.keys.global_state, app_spec.state.keys.local_state, app_spec.state.keys.box):
-        for key_info in keys.values():
-            if key_info.value_type in app_spec.structs:
-                get_or_create_struct(key_info.value_type)
-            if key_info.key_type in app_spec.structs:
-                get_or_create_struct(key_info.key_type, utils.IOType.INPUT)
-
-    return dict(sorted(structs.items(), key=lambda x: x[0]))
+    return dict(sorted(_flatten_structs_from_spec(app_spec, used_module_symbols).items()))
 
 
 def get_contract_methods(
@@ -387,6 +348,14 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
     structs: dict[str, ABIStruct] = {}
     unprocessed_structs = set(app_spec.structs.keys())
 
+    # Name all the declared structs before any implicit nested structs, so that the latter get a suffix when they
+    # collide. Structs are named in a stable order, with those already named after their class taking precedence
+    class_names = {name: utils.get_class_name(utils.get_struct_name(name)) for name in app_spec.structs}
+    struct_class_names = {
+        name: utils.get_unique_symbol_by_incrementing(used_module_symbols, class_names[name])
+        for name in sorted(app_spec.structs, key=lambda name: (class_names[name] != name, name))
+    }
+
     def _get_struct_dependencies(
         struct_def: list[StructField], all_struct_defs: dict[str, list[StructField]]
     ) -> set[str]:
@@ -411,11 +380,12 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
             # Every remaining struct depends (directly or indirectly) on itself, which can't be ABI encoded
             raise ValueError(f"Circular struct reference involving {', '.join(sorted(unprocessed_structs))}")
 
-        # Process in a stable order, as it determines which struct gets a suffix when class names collide
+        # Process in a stable order, as it determines which implicit struct gets a suffix when class names collide
         for struct_name in sorted(ready):
             struct_def = app_spec.structs[struct_name]
             abi_struct = process_struct(
                 struct_name=struct_name,
+                struct_class_name=struct_class_names[struct_name],
                 struct_def=struct_def,
                 used_module_symbols=used_module_symbols,
                 structs=structs,  # Pass existing structs (dependencies)

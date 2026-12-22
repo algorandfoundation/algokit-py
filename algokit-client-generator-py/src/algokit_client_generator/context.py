@@ -92,14 +92,15 @@ class GeneratorContext:
         }
 
         # The contract name is only ever used as a prefix (e.g. f"{contract_name}Client"), so it may be empty
+        # or a keyword (e.g. None)
         contract_name_prefix = utils.get_class_name_prefix(self.app_spec.name)
         self.contract_name = (
             utils.get_unique_symbol_by_incrementing(self.used_module_symbols, contract_name_prefix)
-            if contract_name_prefix
-            else ""
+            if utils.is_safe_identifier(contract_name_prefix)
+            else contract_name_prefix
         )
 
-        self.structs = get_all_structs(self.app_spec, self.used_module_symbols, self.sanitizer)
+        self.structs = get_all_structs(self.app_spec, self.used_module_symbols)
         self.methods = get_contract_methods(
             self.app_spec, self.structs, self.used_module_symbols, self.used_client_symbols
         )

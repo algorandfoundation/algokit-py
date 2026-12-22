@@ -26,7 +26,7 @@ def _generate_method_args_type(context: GeneratorContext, method: ContractMethod
 
     arg_types = [arg.python_type for arg in method.abi.args]
     tuple_type = f"tuple[{', '.join(arg_types)}]"
-    args_type = f"{tuple_type} | {context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args"
+    args_type = f"{tuple_type} | {utils.get_args_class_name(method.abi.client_method_name, context.sanitizer)}"
 
     if all(arg.has_default for arg in method.abi.args):
         args_type = f"{args_type} | None = None"
@@ -264,7 +264,7 @@ def _generate_abi_params_class(
     args_dataclasses = []
     for method in abi_methods:
         if method.abi and method.abi.args:
-            args_dataclasses.append(f"{context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args")
+            args_dataclasses.append(utils.get_args_class_name(method.abi.client_method_name, context.sanitizer))
 
     # Get unique on_complete values
     on_completes = {

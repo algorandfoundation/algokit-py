@@ -1,6 +1,6 @@
 import keyword
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol
 
@@ -59,7 +59,7 @@ def is_safe_identifier(value: str) -> bool:
     return isinstance(value, str) and value.isascii() and value.isidentifier() and not _is_reserved_name(value)
 
 
-def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
+def to_safe_identifier(value: str) -> str:
     """Make a string safe to emit as a Python identifier in generated code.
 
     Valid identifiers are returned unchanged. Other characters are replaced with
@@ -71,7 +71,7 @@ def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
 
     safe_value = re.sub(r"[^A-Za-z0-9_]+", "_", str(value))
     if not safe_value:
-        return "" if allow_empty else "_"
+        return "_"
     if safe_value[0].isdigit():
         safe_value = f"_{safe_value}"
     if _is_reserved_name(safe_value):
@@ -79,19 +79,32 @@ def to_safe_identifier(value: str, *, allow_empty: bool = False) -> str:
     return safe_value
 
 
-def get_safe_field_names(names: list[str]) -> list[str]:
+def _is_dunder_name(value: str) -> bool:
+    return value.startswith("__") and value.endswith("__") and bool(value.strip("_"))
+
+
+def get_safe_field_names(names: list[str], *, avoid: Collection[str] = ()) -> list[str]:
     """Convert names to unique, safe Python identifiers for use as (dataclass) field names.
 
     Names that are already safe identifiers are kept as is (and take precedence), other names are converted with
-    to_safe_identifier and made unique by adding a numeric suffix if needed.
+    to_safe_identifier and made unique by adding a numeric suffix if needed. Names with a special meaning in a class
+    body (e.g. __slots__) are also changed.
+
+    Names in avoid are not given to changed names, but don't cause a name that is already safe to be changed.
     """
-    used = {name for name in names if is_safe_identifier(name)}
+
+    def can_keep(name: str) -> bool:
+        return is_safe_identifier(name) and not _is_dunder_name(name)
+
+    used = {name for name in names if can_keep(name)} | set(avoid)
     result = []
     for name in names:
-        if is_safe_identifier(name):
+        if can_keep(name):
             result.append(name)
             continue
         base_name = to_safe_identifier(name)
+        if _is_dunder_name(base_name):
+            base_name = to_safe_identifier(f"{base_name.strip('_')}_")
         safe_name, suffix = base_name, 0
         while safe_name in used:
             suffix += 1
@@ -242,9 +255,18 @@ def get_class_name(name: str, string_suffix: str = "") -> str:
 
 def get_class_name_prefix(name: str) -> str:
     """Like get_class_name, but may return an empty string (only valid when followed by a suffix)"""
-    return to_safe_identifier(
-        to_pascal_case(DefaultSanitizer().replace_invalid_with_underscore(name)), allow_empty=True
-    )
+    prefix = to_pascal_case(DefaultSanitizer().replace_invalid_with_underscore(name))
+    # Keywords (e.g. None) are fine, as they're no longer a keyword once followed by a suffix
+    return f"_{prefix}" if prefix[:1].isdigit() else prefix
+
+
+def get_args_class_name(client_method_name: str, sanitizer: Sanitizer) -> str:
+    """Get the name of the dataclass for a method's arguments"""
+    prefix = sanitizer.make_safe_type_identifier(client_method_name)
+    # The underscore added to keywords isn't needed when followed by a suffix
+    if prefix.endswith("_") and _is_reserved_name(prefix[:-1]):
+        prefix = prefix[:-1]
+    return f"{prefix}Args"
 
 
 def get_method_name(name: str, string_suffix: str = "") -> str:
