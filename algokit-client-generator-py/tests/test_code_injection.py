@@ -2,7 +2,9 @@
 
 import ast
 import copy
+import dataclasses
 import json
+import pathlib
 from collections.abc import Callable
 from typing import Any
 
@@ -12,7 +14,7 @@ import pytest
 from algokit_client_generator.context import GeneratorContext
 from algokit_client_generator.generator import generate
 from algokit_client_generator.utils import docstring_content, is_safe_identifier, string_literal, to_safe_identifier
-from algokit_client_generator.writer import render
+from algokit_client_generator.writer import generate_client, render
 
 # Any occurrence of this name as code (rather than inside a string/docstring) means attacker controlled text escaped
 # out of a string literal, docstring or identifier and became code.
@@ -173,19 +175,50 @@ def _set_app_name(spec: dict[str, Any], value: str) -> None:
 
 
 def _set_struct_name(spec: dict[str, Any], value: str) -> None:
-    spec["structs"][value] = spec["structs"].pop("Otherx")
+    spec["structs"][value] = spec["structs"].pop("Point")
 
 
 def _set_arg_name(spec: dict[str, Any], value: str) -> None:
-    spec["methods"][1]["args"][0]["name"] = value
+    spec["methods"][0]["args"][0]["name"] = value
 
 
 def _set_struct_field_name(spec: dict[str, Any], value: str) -> None:
-    spec["structs"]["Sx"][0]["name"] = value
+    spec["structs"]["Point"][0]["name"] = value
 
 
 def _set_state_key_name(spec: dict[str, Any], value: str) -> None:
-    spec["state"]["keys"]["global"][value] = spec["state"]["keys"]["global"].pop("gx")
+    spec["state"]["keys"]["global"][value] = spec["state"]["keys"]["global"].pop("counter")
+
+
+def _simple_spec() -> dict[str, Any]:
+    """A spec without any unusual names or structs, which generated a working client before names were made safe.
+
+    This ensures that tests changing a single value of the spec fail without the protection against that value, rather
+    than because the client can't be generated.
+    """
+    return {
+        "arcs": [],
+        "name": "Simple",
+        "structs": {"Point": [{"name": "x", "type": "uint64"}]},
+        "methods": [
+            {
+                "name": "call",
+                "args": [{"type": "uint64", "name": "a"}],
+                "returns": {"type": "uint64"},
+                "actions": {"create": [], "call": ["NoOp"]},
+            }
+        ],
+        "state": {
+            "schema": {"global": {"ints": 1, "bytes": 0}, "local": {"ints": 0, "bytes": 0}},
+            "keys": {
+                "global": {"counter": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "Yw=="}},
+                "local": {},
+                "box": {},
+            },
+            "maps": {"global": {}, "local": {}, "box": {}},
+        },
+        "bareActions": {"create": ["NoOp"], "call": []},
+    }
 
 
 # Targeted payloads that produced valid Python which executed the payload when the generated client was imported
@@ -202,11 +235,57 @@ TARGETED_EXPLOITS = [
 def test_targeted_exploits_are_not_executed_on_import(
     mutate: Callable[[dict[str, Any], str], None], payload: str, import_generated: Callable[[str], Any]
 ) -> None:
-    spec = _malicious_spec("x")
+    spec = _simple_spec()
     mutate(spec, payload)
     code = _generate_code(spec)
     assert _code_references_to_marker(ast.parse(code)) == []
     import_generated(code)
+
+
+def _malicious_arc32_spec(p: str) -> dict[str, Any]:
+    def struct(name: str) -> dict[str, Any]:
+        return {"name": f"{name}{p}", "elements": [[f"field{p}", "uint64"], [p, "string"]]}
+
+    def schema(name: str) -> dict[str, Any]:
+        return {"declared": {f"{name}{p}": {"type": "uint64", "key": f"k{p}", "descr": f"d{p}"}}, "reserved": {}}
+
+    args = [{"type": "(uint64,string)", "name": f"arg{p}", "desc": f"d{p}"}]
+    return {
+        "hints": {
+            f"call{p}((uint64,string))(uint64,string)": {
+                "call_config": {"no_op": "CALL", "opt_in": "CALL"},
+                "structs": {f"arg{p}": struct("Input"), "output": struct("Output")},
+            }
+        },
+        "source": {"approval": "", "clear": ""},
+        "state": {"global": {"num_byte_slices": 0, "num_uints": 1}, "local": {"num_byte_slices": 0, "num_uints": 1}},
+        "schema": {"global": schema("g"), "local": schema("l")},
+        "contract": {
+            "name": f"App{p}",
+            "desc": f"desc{p}",
+            "methods": [
+                {"name": f"call{p}", "args": args, "returns": {"type": "(uint64,string)"}, "desc": f"method desc {p}"}
+            ],
+            "networks": {},
+        },
+        "bare_call_config": {"no_op": "CREATE"},
+    }
+
+
+@pytest.mark.parametrize("options", OPTION_VARIANTS, ids=lambda o: f"{o['mode']}-preserve_names={o['preserve_names']}")
+@pytest.mark.parametrize("payload", PAYLOADS)
+def test_client_generated_from_arc32_file_is_not_vulnerable_to_code_injection(
+    payload: str, options: dict[str, Any], tmp_path: pathlib.Path, import_generated: Callable[[str], Any]
+) -> None:
+    input_path, output_path = tmp_path / "application.json", tmp_path / "client.py"
+    input_path.write_text(json.dumps(_malicious_arc32_spec(payload)), encoding="utf-8")
+    generate_client(input_path, output_path, **options)
+    code = output_path.read_text(encoding="utf-8")
+    assert _code_references_to_marker(ast.parse(code)) == []
+    module = import_generated(code)
+    assert module.APP_SPEC.name == f"App{payload}"
+    # Both structs and the method args
+    assert sum(dataclasses.is_dataclass(v) and v.__module__ == module.__name__ for v in vars(module).values()) >= 3
 
 
 def test_generated_client_preserves_untrusted_values_as_data(import_generated: Callable[[str], Any]) -> None:
@@ -266,13 +345,13 @@ def test_valid_identifiers_are_preserved() -> None:
     ],
 )
 def test_invalid_on_complete_actions_are_rejected(actions: dict[str, list[Any]]) -> None:
-    bare_spec = _malicious_spec("x")
+    bare_spec = _simple_spec()
     bare_spec["bareActions"] = actions
     with pytest.raises(ValueError, match="unknown OnComplete action"):
         _generate_code(bare_spec)
 
-    method_spec = _malicious_spec("x")
-    method_spec["methods"][1]["actions"] = copy.deepcopy(actions)
+    method_spec = _simple_spec()
+    method_spec["methods"][0]["actions"] = copy.deepcopy(actions)
     with pytest.raises(ValueError, match="unknown OnComplete action"):
         _generate_code(method_spec)
 

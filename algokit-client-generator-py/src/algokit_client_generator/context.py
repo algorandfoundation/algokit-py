@@ -100,7 +100,7 @@ class GeneratorContext:
             else contract_name_prefix
         )
 
-        self.structs = get_all_structs(self.app_spec, self.used_module_symbols)
+        self.structs = get_all_structs(self.app_spec, self.used_module_symbols, self.contract_name)
         self.methods = get_contract_methods(
             self.app_spec, self.structs, self.used_module_symbols, self.used_client_symbols
         )

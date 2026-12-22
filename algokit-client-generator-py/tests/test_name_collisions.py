@@ -84,6 +84,33 @@ def test_declared_struct_name_takes_precedence_over_inline_struct(import_generat
     assert dataclasses.fields(module.Order)[0].type is module.OrderItem1
 
 
+def test_struct_already_named_after_its_class_keeps_its_name(import_generated: Import) -> None:
+    # "My Struct" sorts before "MyStruct", but only the latter is already a class name
+    structs = {"My Struct": _fields(a="uint64"), "MyStruct": _fields(b="uint64")}
+    module = import_generated(_generate(structs=structs))
+    assert _struct_fields(module.MyStruct) == ["b"]
+    assert _struct_fields(module.MyStruct1) == ["a"]
+
+
+def test_inline_struct_can_have_the_name_of_the_contract(import_generated: Import) -> None:
+    structs = {"Vault": _fields(config=_fields(x="uint64"))}
+    module = import_generated(_generate(name="VaultConfig", structs=structs))
+    assert _struct_fields(module.VaultConfig) == ["x"]
+    assert dataclasses.fields(module.Vault)[0].type is module.VaultConfig
+    assert hasattr(module, "VaultConfigClient")
+
+
+def test_contract_name_does_not_collide_with_reserved_names(import_generated: Import) -> None:
+    module = import_generated(_generate(name="Composer"))
+    assert hasattr(module, "Composer1Client")
+
+
+def test_unnamed_struct_arg_is_typed_as_the_struct(import_generated: Import) -> None:
+    args = [{"name": "a", "type": "uint64"}, {"type": "(uint64)", "struct": "S"}]
+    module = import_generated(_generate(structs={"S": _fields(x="uint64")}, methods=[_method("foo", *args)]))
+    assert {f.name: f.type for f in dataclasses.fields(module.FooArgs)} == {"a": int, "arg1": module.S}
+
+
 @pytest.mark.parametrize("name", ["None", "true"])
 def test_keywords_followed_by_a_suffix_are_not_changed(import_generated: Import, name: str) -> None:
     code = _generate(name=name, methods=[_method(name.lower(), {"name": "a", "type": "uint64"})])

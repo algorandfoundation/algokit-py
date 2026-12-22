@@ -225,9 +225,9 @@ def process_struct(  # noqa: PLR0913
     )
 
 
-def get_all_structs(app_spec: Arc56Contract, used_module_symbols: set[str]) -> dict[str, ABIStruct]:
+def get_all_structs(app_spec: Arc56Contract, used_module_symbols: set[str], contract_name: str) -> dict[str, ABIStruct]:
     """Extract all structs from app spec, whether used in methods or not"""
-    return dict(sorted(_flatten_structs_from_spec(app_spec, used_module_symbols).items()))
+    return dict(sorted(_flatten_structs_from_spec(app_spec, used_module_symbols, contract_name).items()))
 
 
 def get_contract_methods(
@@ -344,7 +344,9 @@ def _map_enum_to_property(enum_value: str) -> str:
     return result
 
 
-def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set[str]) -> dict[str, ABIStruct]:
+def _flatten_structs_from_spec(
+    app_spec: Arc56Contract, used_module_symbols: set[str], contract_name: str
+) -> dict[str, ABIStruct]:
     structs: dict[str, ABIStruct] = {}
     unprocessed_structs = set(app_spec.structs.keys())
 
@@ -355,6 +357,8 @@ def _flatten_structs_from_spec(app_spec: Arc56Contract, used_module_symbols: set
         name: utils.get_unique_symbol_by_incrementing(used_module_symbols, class_names[name])
         for name in sorted(app_spec.structs, key=lambda name: (class_names[name] != name, name))
     }
+    # The contract name is only used as a prefix, so implicit nested structs can have (and always had) the same name
+    used_module_symbols.discard(contract_name)
 
     def _get_struct_dependencies(
         struct_def: list[StructField], all_struct_defs: dict[str, list[StructField]]
