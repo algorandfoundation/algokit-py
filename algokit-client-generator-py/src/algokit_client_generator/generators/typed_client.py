@@ -690,12 +690,10 @@ def new_group(self) -> "{context.contract_name}Composer":
 
 def _get_field_struct(context: GeneratorContext, field: ABIStructField) -> ABIStruct:
     """Get the struct for a nested struct field"""
-    if field.is_implicit and field.nested_struct:
-        return field.nested_struct
+    if isinstance(field.abi_type, ABIStruct):
+        return field.abi_type
     # Structs referenced by name are looked up by their ARC-56 name (not their generated class name)
-    if isinstance(field.abi_type, str) and field.abi_type in context.structs:
-        return context.structs[field.abi_type]
-    raise ValueError(f"Nested struct {field.python_type} not found in context")
+    return context.structs[field.abi_type]
 
 
 def _get_all_struct_definitions(context: GeneratorContext) -> list[ABIStruct]:
@@ -705,8 +703,8 @@ def _get_all_struct_definitions(context: GeneratorContext) -> list[ABIStruct]:
     def add(key: str, struct: ABIStruct) -> None:
         entries.append((key, struct))
         for field in struct.fields:
-            if field.is_implicit and field.nested_struct:
-                add(field.nested_struct.struct_class_name, field.nested_struct)
+            if isinstance(field.abi_type, ABIStruct):
+                add(field.abi_type.struct_class_name, field.abi_type)
 
     for key, struct in context.structs.items():
         add(key, struct)

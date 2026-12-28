@@ -41,12 +41,11 @@ class ContractArg:
 @dataclasses.dataclass(kw_only=True)
 class ABIStructField:
     name: str
-    abi_type: str | list["ABIStructField"]  # Enhanced to handle nested structs
+    abi_type: "str | ABIStruct"
+    """The ABI type or name of a declared struct, or the struct generated for an implicit (inline) nested struct"""
     python_type: str
     is_nested: bool = False
-    is_implicit: bool = False
-    nested_struct: "ABIStruct | None" = None
-    """The struct generated for an implicit (inline) nested struct field"""
+    """Whether the field is a struct, either declared or implicit"""
 
 
 @dataclasses.dataclass(kw_only=True)
@@ -176,15 +175,13 @@ def process_struct_field(  # noqa: PLR0913
         ]
         return ABIStructField(
             name=field_name,
-            abi_type=nested_fields,
-            python_type=parent_python_type,
-            is_nested=True,
-            is_implicit=True,
-            nested_struct=ABIStruct(
+            abi_type=ABIStruct(
                 abi_name=parent_python_type,
                 struct_class_name=parent_python_type,
                 fields=nested_fields,
             ),
+            python_type=parent_python_type,
+            is_nested=True,
         )
     # Structs referenced by name
     elif isinstance(field_type, str) and structs and field_type in structs:
@@ -193,15 +190,12 @@ def process_struct_field(  # noqa: PLR0913
             abi_type=field_type,
             python_type=structs[field_type].struct_class_name,
             is_nested=True,
-            is_implicit=False,
         )
     else:  # Regular field
         return ABIStructField(
             name=field_name,
             abi_type=field_type,
             python_type=utils.map_abi_type_to_python(field_type, io_type),
-            is_nested=False,
-            is_implicit=False,
         )
 
 
