@@ -121,7 +121,11 @@ def get_safe_field_names(names: list[str], *, avoid: Collection[str] = ()) -> li
 
 
 def escape_string_literal_content(value: str) -> str:
-    """Escape arbitrary text so it can be embedded inside a double-quoted Python string literal."""
+    """Escape arbitrary text so it can be embedded inside a (single or triple) double-quoted Python string literal.
+
+    The result is always a single line. This includes docstrings, as they only contain names and signatures from the
+    app spec, and utils.indented would change the whitespace of any additional lines.
+    """
     escaped = []
     for char in str(value):
         if char in ('"', "\\"):
@@ -351,7 +355,6 @@ def get_unique_symbol_by_incrementing(
 
 
 SINGLE_QUOTE = '"'
-TRIPLE_QUOTE = '"""'
 
 
 def lines(block: str) -> DocumentParts:
@@ -369,33 +372,12 @@ def string_literal(value: str) -> str:
     return f'"{escape_string_literal_content(value)}"'
 
 
-def escape_docstring_content(value: str) -> str:
-    """Escape text so it cannot break out of a triple-quoted Python docstring."""
-    # Escaping backslashes, quotes and non-printable characters (including newlines and line separators)
-    # produces a valid single-line Python string literal body.
-    return escape_string_literal_content(value)
-
-
-def docstring_content(value: str) -> str:
-    """Escape a value for safe embedding in a triple double-quoted docstring."""
-    return escape_docstring_content(value)
-
-
 def docstring_literal(value: str) -> str:
-    return f'"""{escape_docstring_content(value)}"""'
+    return f'"""{escape_string_literal_content(value)}"""'
 
 
 def docstring(value: str) -> DocumentParts:
-    yield Part.InlineMode
-    yield TRIPLE_QUOTE
-    value_lines = escape_docstring_content(value).splitlines()
-    last_idx = len(value_lines) - 1
-    for idx, line in enumerate(value_lines):
-        yield line
-        if idx != last_idx:
-            yield Part.NewLine
-    yield TRIPLE_QUOTE
-    yield Part.RestoreLineMode
+    yield docstring_literal(value)
 
 
 def indented(code_block: str, indent_size: int = 4) -> DocumentParts:

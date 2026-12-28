@@ -13,7 +13,12 @@ import pytest
 
 from algokit_client_generator.context import GeneratorContext
 from algokit_client_generator.generator import generate
-from algokit_client_generator.utils import docstring_content, is_safe_identifier, string_literal, to_safe_identifier
+from algokit_client_generator.utils import (
+    docstring_literal,
+    is_safe_identifier,
+    string_literal,
+    to_safe_identifier,
+)
 from algokit_client_generator.writer import generate_client, render
 
 # Any occurrence of this name as code (rather than inside a string/docstring) means attacker controlled text escaped
@@ -387,8 +392,8 @@ def test_string_literal_round_trips(value: str) -> None:
 
 
 @pytest.mark.parametrize("value", TRICKY_STRINGS)
-def test_docstring_content_round_trips(value: str) -> None:
-    source = f'def f():\n    """{docstring_content(value)}"""\n'
+def test_docstring_literal_round_trips(value: str) -> None:
+    source = f"def f():\n    {docstring_literal(value)}\n"
     tree = ast.parse(source)
     func = tree.body[0]
     assert isinstance(func, ast.FunctionDef)
