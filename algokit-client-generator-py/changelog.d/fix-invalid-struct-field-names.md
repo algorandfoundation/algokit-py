@@ -8,3 +8,4 @@
 - `decode_return_value` now returns dataclasses for nested structs, and for structs whose name differs from their generated class name (e.g. `my_struct`), which were previously returned as dicts
 - Unnamed method arguments with a struct type are now typed as that struct
 - An implicit nested struct gets a numeric suffix if its class name is already used by another struct
+- Reject struct, field, method, argument and state names without any ASCII letters, digits or underscores with a clear error, as they can't be converted to an identifier

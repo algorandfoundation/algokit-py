@@ -59,19 +59,25 @@ def is_safe_identifier(value: str) -> bool:
     return isinstance(value, str) and value.isascii() and value.isidentifier() and not _is_reserved_name(value)
 
 
+def _replace_invalid_characters(value: str) -> str:
+    """Replace each run of characters that can't be used in an identifier with an underscore"""
+    if not re.search(r"[A-Za-z0-9_]", value):
+        raise ValueError(f"Invalid app spec: name {value!r} has no characters that can be used in an identifier")
+    return re.sub(r"[^A-Za-z0-9_]+", "_", value)
+
+
 def to_safe_identifier(value: str) -> str:
     """Make a string safe to emit as a Python identifier in generated code.
 
     Valid identifiers are returned unchanged. Other characters are replaced with
     underscores, a leading digit is prefixed with an underscore, and keywords
-    (and __debug__) get an underscore suffix.
+    (and __debug__) get an underscore suffix. Names without any usable characters
+    are rejected.
     """
     if is_safe_identifier(value):
         return value
 
-    safe_value = re.sub(r"[^A-Za-z0-9_]+", "_", str(value))
-    if not safe_value:
-        return "_"
+    safe_value = _replace_invalid_characters(str(value))
     if safe_value[0].isdigit():
         safe_value = f"_{safe_value}"
     if _is_reserved_name(safe_value):
@@ -114,25 +120,6 @@ def get_safe_field_names(names: list[str], *, avoid: Collection[str] = ()) -> li
     return result
 
 
-def sanitize_identifier(value: str, *, fallback: str = "identifier") -> str:
-    """Return value unchanged if it is a safe identifier, otherwise return a safe identifier.
-
-    This is used for identifiers that are user-facing names (such as dataclass fields)
-    where preserving already-valid names is important for backwards compatibility.
-    """
-    if is_safe_identifier(value):
-        return value
-
-    candidate = to_safe_identifier(value)
-    if candidate == "_":
-        candidate = fallback
-    if not is_safe_identifier(candidate):
-        candidate = fallback
-    if not is_safe_identifier(candidate):
-        candidate = "identifier"
-    return candidate
-
-
 def escape_string_literal_content(value: str) -> str:
     """Escape arbitrary text so it can be embedded inside a double-quoted Python string literal."""
     escaped = []
@@ -148,7 +135,7 @@ def escape_string_literal_content(value: str) -> str:
 
 class BaseSanitizer:
     def replace_invalid_with_underscore(self, value: str) -> str:
-        return re.sub(r"[^a-zA-Z0-9_]+", "_", value)
+        return _replace_invalid_characters(value)
 
     def escape_quotes(self, value: str) -> str:
         return escape_string_literal_content(value).replace("'", "\\'")
@@ -159,26 +146,23 @@ class BaseSanitizer:
     def is_safe_variable_identifier(self, value: str) -> bool:
         return is_safe_identifier(value)
 
-    def _ensure_safe_identifier(self, value: str, fallback: str) -> str:
-        return sanitize_identifier(value, fallback=fallback)
-
 
 class DefaultSanitizer(BaseSanitizer):
     def make_safe_property_identifier(self, value: str) -> str:
         safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
-        return self._ensure_safe_identifier(safe_value, "property")
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_type_identifier(self, value: str) -> str:
         safe_value = to_pascal_case(self.replace_invalid_with_underscore(value))
-        return self._ensure_safe_identifier(safe_value, "Type")
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_method_identifier(self, value: str) -> str:
         safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
-        return self._ensure_safe_identifier(safe_value, "method")
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_variable_identifier(self, value: str) -> str:
         safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
-        return self._ensure_safe_identifier(safe_value, "value")
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -191,16 +175,16 @@ class DefaultSanitizer(BaseSanitizer):
 
 class PreservingSanitizer(BaseSanitizer):
     def make_safe_method_identifier(self, value: str) -> str:
-        return sanitize_identifier(value, fallback="method")
+        return to_safe_identifier(value)
 
     def make_safe_property_identifier(self, value: str) -> str:
-        return sanitize_identifier(value, fallback="property")
+        return to_safe_identifier(value)
 
     def make_safe_type_identifier(self, value: str) -> str:
-        return sanitize_identifier(self.replace_invalid_with_underscore(value), fallback="Type")
+        return to_safe_identifier(self.replace_invalid_with_underscore(value))
 
     def make_safe_variable_identifier(self, value: str) -> str:
-        return sanitize_identifier(self.replace_invalid_with_underscore(value), fallback="value")
+        return to_safe_identifier(self.replace_invalid_with_underscore(value))
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -255,7 +239,7 @@ def get_class_name(name: str, string_suffix: str = "") -> str:
 
 def get_class_name_prefix(name: str) -> str:
     """Like get_class_name, but may return an empty string (only valid when followed by a suffix)"""
-    prefix = to_pascal_case(DefaultSanitizer().replace_invalid_with_underscore(name))
+    prefix = to_pascal_case(re.sub(r"[^A-Za-z0-9_]+", "_", name))
     # Keywords (e.g. None) are fine, as they're no longer a keyword once followed by a suffix
     return f"_{prefix}" if prefix[:1].isdigit() else prefix
 
@@ -355,7 +339,7 @@ def get_unique_symbol_by_incrementing(
     """Get a unique symbol by incrementing a number suffix if needed"""
     if sanitizer is None:
         sanitizer = get_sanitizer(preserve_names=False)
-    base_name = sanitize_identifier(base_name, fallback="symbol")
+    base_name = to_safe_identifier(base_name)
     suffix = 0
     while True:
         suffix_str = str(suffix) if suffix else ""

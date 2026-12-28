@@ -177,7 +177,6 @@ def test_renamed_fields_round_trip_when_encoding(module: Any) -> None:  # noqa: 
         (["a b", "a_b"], ["a_b1", "a_b"]),
         (["a_b", "a b", "a-b"], ["a_b", "a_b1", "a_b2"]),
         (["from", "from_"], ["from_1", "from_"]),
-        (["", "_"], ["_1", "_"]),
     ],
 )
 def test_get_safe_field_names(names: list[str], expected: list[str]) -> None:

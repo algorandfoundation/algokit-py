@@ -60,7 +60,7 @@ def _malicious_spec(p: str) -> dict[str, Any]:
     structs: dict[str, list[dict[str, Any]]] = {
         struct_name: [
             {"name": f"field{p}", "type": "uint64"},
-            {"name": p, "type": "string"},
+            {"name": p or "empty", "type": "string"},  # Empty field names are rejected
             # Implicit nested struct, which also references another struct by name
             {
                 "name": f"nested{p}",
@@ -244,7 +244,7 @@ def test_targeted_exploits_are_not_executed_on_import(
 
 def _malicious_arc32_spec(p: str) -> dict[str, Any]:
     def struct(name: str) -> dict[str, Any]:
-        return {"name": f"{name}{p}", "elements": [[f"field{p}", "uint64"], [p, "string"]]}
+        return {"name": f"{name}{p}", "elements": [[f"field{p}", "uint64"], [p or "empty", "string"]]}
 
     def schema(name: str) -> dict[str, Any]:
         return {"declared": {f"{name}{p}": {"type": "uint64", "key": f"k{p}", "descr": f"d{p}"}}, "reserved": {}}
@@ -406,14 +406,19 @@ def test_docstring_content_round_trips(value: str) -> None:
         ("None", "None_"),
         ("__debug__", "__debug___"),
         ("1abc", "_1abc"),
-        ("", "_"),
         ("a b-c", "a_b_c"),
         (f"x\n{MARKER}()", f"x_{MARKER}_"),
         ("caf\u00e9", "caf_"),
-        ("\u212a", "_"),  # Kelvin sign, which matches [a-z] when case-insensitive
+        ("___", "___"),
     ],
 )
 def test_to_safe_identifier(value: str, expected: str) -> None:
     result = to_safe_identifier(value)
     assert result == expected
     assert is_safe_identifier(result)
+
+
+@pytest.mark.parametrize("value", ["", "!!!", " ", "\u212a"])  # Kelvin sign, which matches [a-z] when case-insensitive
+def test_to_safe_identifier_rejects_names_without_usable_characters(value: str) -> None:
+    with pytest.raises(ValueError, match="has no characters that can be used in an identifier"):
+        to_safe_identifier(value)

@@ -143,3 +143,27 @@ def test_renamed_struct_field_does_not_shadow_its_type(import_generated: Import)
     module = import_generated(_generate(structs={"1st": _fields(x="uint64"), "S": _fields(**{"1st": "1st"})}))
     (field,) = dataclasses.fields(module.S)
     assert (field.name, field.type) == ("_1st1", module._1st)
+
+
+@pytest.mark.parametrize("preserve_names", [False, True])
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"structs": {"!": _fields(x="uint64")}},
+        {"structs": {"S": _fields(**{"!": "uint64"})}},
+        {"structs": {"S": _fields(**{"!": _fields(x="uint64")})}},
+        {"methods": [_method("!")]},
+        {"methods": [_method("foo", {"name": "!", "type": "uint64"})]},
+        {"global_keys": {"!": _key()}},
+    ],
+    ids=["struct", "field", "inline_struct_field", "method", "arg", "state_key"],
+)
+def test_names_without_usable_characters_are_rejected(spec: dict[str, Any], preserve_names: bool) -> None:  # noqa: FBT001
+    with pytest.raises(ValueError, match="name '!' has no characters that can be used in an identifier"):
+        _generate(**spec, preserve_names=preserve_names)
+
+
+def test_underscore_is_a_usable_name(import_generated: Import) -> None:
+    module = import_generated(_generate(methods=[_method("_")], global_keys={"_": _key()}))
+    assert "_" in vars(module.HelloSend)
+    assert "_" in vars(module._GlobalState)
