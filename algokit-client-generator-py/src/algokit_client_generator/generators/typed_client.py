@@ -730,21 +730,17 @@ def generate_structs(context: GeneratorContext) -> DocumentParts:
     """Generate struct classes for ABI structs"""
     # Track generated structs by their class name to avoid duplicates
     generated_structs: set[str] = set()
-    in_progress: set[str] = set()
 
     def generate_struct(struct: ABIStruct) -> Iterator[DocumentParts]:
         if struct.struct_class_name in generated_structs:
             return
-        if struct.struct_class_name in in_progress:
-            raise ValueError(f"Circular struct reference involving {struct.abi_name}")
-        in_progress.add(struct.struct_class_name)
 
-        # First generate any nested struct classes, as they're referenced by this struct's fields
+        # First generate any nested struct classes, as they're referenced by this struct's fields. This can't recurse
+        # infinitely, as circular references are rejected when loading the structs
         for field in struct.fields:
             if field.is_nested:
                 yield from generate_struct(_get_field_struct(context, field))
 
-        in_progress.discard(struct.struct_class_name)
         generated_structs.add(struct.struct_class_name)
         yield Part.Gap1
         struct_docstring = utils.docstring_literal(f"Struct for {struct.abi_name}")

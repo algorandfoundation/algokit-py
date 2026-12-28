@@ -338,12 +338,44 @@ def _map_enum_to_property(enum_value: str) -> str:
     return result
 
 
+def _get_struct_dependencies(struct_def: list[StructField], struct_defs: dict[str, list[StructField]]) -> set[str]:
+    """Get names of structs referenced by a struct definition"""
+    deps = set()
+    for field in struct_def:
+        if isinstance(field.type, list):
+            # Implicit nested structs can reference other structs too
+            deps.update(_get_struct_dependencies(field.type, struct_defs))
+        elif field.type in struct_defs:
+            deps.add(field.type)
+    return deps
+
+
+def _sort_structs_by_dependencies(struct_defs: dict[str, list[StructField]]) -> list[str]:
+    """Get struct names in a stable order where each struct comes after the structs it references"""
+    result: dict[str, None] = {}  # Used as an ordered set
+    path: list[str] = []
+
+    def visit(name: str) -> None:
+        if name in result:
+            return
+        if name in path:
+            # A struct that depends (directly or indirectly) on itself can't be ABI encoded
+            cycle = " -> ".join([*path[path.index(name) :], name])
+            raise ValueError(f"Circular struct reference involving {cycle}")
+        path.append(name)
+        for dependency in sorted(_get_struct_dependencies(struct_defs[name], struct_defs)):
+            visit(dependency)
+        path.pop()
+        result[name] = None
+
+    for name in sorted(struct_defs):
+        visit(name)
+    return list(result)
+
+
 def _flatten_structs_from_spec(
     app_spec: Arc56Contract, used_module_symbols: set[str], contract_name: str
 ) -> dict[str, ABIStruct]:
-    structs: dict[str, ABIStruct] = {}
-    unprocessed_structs = set(app_spec.structs.keys())
-
     # Name all the declared structs before any implicit nested structs, so that the latter get a suffix when they
     # collide. Structs are named in a stable order, with those already named after their class taking precedence
     class_names = {name: utils.get_class_name(utils.get_struct_name(name)) for name in app_spec.structs}
@@ -354,45 +386,15 @@ def _flatten_structs_from_spec(
     # The contract name is only used as a prefix, so implicit nested structs can have (and always had) the same name
     used_module_symbols.discard(contract_name)
 
-    def _get_struct_dependencies(
-        struct_def: list[StructField], all_struct_defs: dict[str, list[StructField]]
-    ) -> set[str]:
-        """Get names of structs referenced by this struct definition"""
-        deps = set()
-        for field in struct_def:
-            if isinstance(field.type, list):
-                # Implicit nested structs can reference other structs too
-                deps.update(_get_struct_dependencies(field.type, all_struct_defs))
-            elif field.type in all_struct_defs:
-                deps.add(field.type)
-        return deps
-
-    while unprocessed_structs:
-        # Find structs with all dependencies resolved
-        ready = {
-            name
-            for name in unprocessed_structs
-            if all(dep in structs for dep in _get_struct_dependencies(app_spec.structs[name], app_spec.structs))
-        }
-        if not ready:
-            # Every remaining struct depends (directly or indirectly) on itself, which can't be ABI encoded
-            raise ValueError(f"Circular struct reference involving {', '.join(sorted(unprocessed_structs))}")
-
-        # Process in a stable order, as it determines which implicit struct gets a suffix when class names collide
-        for struct_name in sorted(ready):
-            struct_def = app_spec.structs[struct_name]
-            abi_struct = process_struct(
-                struct_name=struct_name,
-                struct_class_name=struct_class_names[struct_name],
-                struct_def=struct_def,
-                used_module_symbols=used_module_symbols,
-                structs=structs,  # Pass existing structs (dependencies)
-                io_type=utils.IOType.OUTPUT,
-            )
-            if struct_name not in structs:
-                structs[struct_name] = abi_struct
-                unprocessed_structs.remove(struct_name)
-            else:
-                raise ValueError(f"Duplicate struct definition {struct_name}")
-
+    structs: dict[str, ABIStruct] = {}
+    # The order also determines which implicit struct gets a suffix when class names collide
+    for struct_name in _sort_structs_by_dependencies(app_spec.structs):
+        structs[struct_name] = process_struct(
+            struct_name=struct_name,
+            struct_class_name=struct_class_names[struct_name],
+            struct_def=app_spec.structs[struct_name],
+            used_module_symbols=used_module_symbols,
+            structs=structs,  # Pass existing structs (dependencies)
+            io_type=utils.IOType.OUTPUT,
+        )
     return structs
