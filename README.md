@@ -43,8 +43,10 @@ To audit every package's dependencies:
 
 ```sh
 uv sync --all-packages -p 3.12
-uv run pip-audit
+uv run pip-audit --ignore-vuln CVE-2026-144963 --ignore-vuln CVE-2026-144966
 ```
+
+The ignored advisories are explained in the `audit` job in [`ci.yml`](./.github/workflows/ci.yml).
 
 Pre-commit hooks for all three packages are configured in the root [`.pre-commit-config.yaml`](./.pre-commit-config.yaml). Install them with:
 

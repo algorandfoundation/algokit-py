@@ -1,5 +1,7 @@
+import keyword
 import re
-from collections.abc import Iterable
+import unicodedata
+from collections.abc import Collection, Iterable
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol
 
@@ -12,6 +14,10 @@ if TYPE_CHECKING:
 
 
 NEW_LINE = "\n"
+
+# Dataclass field metadata key recording a struct field's ARC-56 name, when it differs from the Python field name.
+# Must match the key read by the generated _init_dataclass helper (see generators/helpers.py)
+STRUCT_FIELD_NAME_METADATA_KEY = "arc56_name"
 
 
 class Sanitizer(Protocol):
@@ -44,36 +50,149 @@ class Sanitizer(Protocol):
         ...
 
 
+def _is_reserved_name(value: str) -> bool:
+    """Check if a name is a keyword or __debug__ (which cannot be assigned to or annotated)."""
+    return keyword.iskeyword(value) or value == "__debug__"
+
+
+def _is_xid_continue(char: str) -> bool:
+    """Check if a single character is XID_Continue (compatible with Python <3.15)."""
+    return f"_{char}".isidentifier()
+
+
+def is_safe_identifier(value: str) -> bool:
+    """Return True if value is an NFKC-normalized Python identifier that is not a keyword or reserved name."""
+    return (
+        isinstance(value, str)
+        and value.isidentifier()
+        and unicodedata.normalize("NFKC", value) == value
+        and not _is_reserved_name(value)
+    )
+
+
+def _replace_invalid_characters(value: str, *, allow_empty: bool = False) -> str:
+    """NFKC-normalize value and replace each run of non-XID_Continue characters with an underscore."""
+    normalized = unicodedata.normalize("NFKC", value)
+    parts: list[str] = []
+    has_usable = False
+    in_invalid = False
+    for char in normalized:
+        if _is_xid_continue(char):
+            has_usable = True
+            in_invalid = False
+            parts.append(char)
+        elif not in_invalid:
+            in_invalid = True
+            parts.append("_")
+    if not has_usable:
+        if allow_empty:
+            return ""
+        raise ValueError(f"Invalid app spec: name {value!r} has no characters that can be used in an identifier")
+    return "".join(parts)
+
+
+def to_safe_identifier(value: str) -> str:
+    """Make a string safe to emit as a Python identifier in generated code.
+
+    Valid NFKC-normalized identifiers are returned unchanged. Otherwise, the
+    string is NFKC-normalized, non-XID_Continue characters are replaced with
+    underscores, a leading non-XID_Start character is prefixed with an
+    underscore, and keywords (and __debug__) get an underscore suffix. Names
+    without any usable characters are rejected.
+    """
+    if is_safe_identifier(value):
+        return value
+
+    safe_value = _replace_invalid_characters(str(value))
+    if not safe_value[0].isidentifier():
+        safe_value = f"_{safe_value}"
+    if _is_reserved_name(safe_value):
+        safe_value = f"{safe_value}_"
+    return safe_value
+
+
+def _is_dunder_name(value: str) -> bool:
+    return value.startswith("__") and value.endswith("__") and bool(value.strip("_"))
+
+
+def get_safe_field_names(names: list[str], *, avoid: Collection[str] = ()) -> list[str]:
+    """Convert names to unique, safe Python identifiers for use as (dataclass) field names.
+
+    Names that are already safe identifiers are kept as is (and take precedence), other names are converted with
+    to_safe_identifier and made unique by adding a numeric suffix if needed. Names with a special meaning in a class
+    body (e.g. __slots__) are also changed.
+
+    Names in avoid are not given to changed names, but don't cause a name that is already safe to be changed.
+    """
+
+    def can_keep(name: str) -> bool:
+        return is_safe_identifier(name) and not _is_dunder_name(name)
+
+    used = {name for name in names if can_keep(name)} | set(avoid)
+    result = []
+    for name in names:
+        if can_keep(name):
+            result.append(name)
+            continue
+        base_name = to_safe_identifier(name)
+        if _is_dunder_name(base_name):
+            base_name = to_safe_identifier(f"{base_name.strip('_')}_")
+        safe_name, suffix = base_name, 0
+        while safe_name in used:
+            suffix += 1
+            safe_name = f"{base_name}{suffix}"
+        used.add(safe_name)
+        result.append(safe_name)
+    return result
+
+
+def escape_string_literal_content(value: str) -> str:
+    """Escape arbitrary text so it can be embedded inside a (single or triple) double-quoted Python string literal.
+
+    The result is always a single line. This includes docstrings, as they only contain names and signatures from the
+    app spec, and utils.indented would change the whitespace of any additional lines.
+    """
+    escaped = []
+    for char in str(value):
+        if char in ('"', "\\"):
+            escaped.append(f"\\{char}")
+        elif char.isprintable():
+            escaped.append(char)
+        else:
+            escaped.append(char.encode("unicode_escape").decode("ascii"))
+    return "".join(escaped)
+
+
 class BaseSanitizer:
     def replace_invalid_with_underscore(self, value: str) -> str:
-        return re.sub(r"[^a-z0-9_$]+", "_", value, flags=re.IGNORECASE)
+        return _replace_invalid_characters(value)
 
     def escape_quotes(self, value: str) -> str:
-        return re.sub(r'[\'"]', lambda m: f"\\{m.group(0)}", value)
+        return escape_string_literal_content(value).replace("'", "\\'")
 
     def remove_enclosing_quotes(self, value: str) -> str:
         return re.sub(r'^"|"$', "", value)
 
     def is_safe_variable_identifier(self, value: str) -> bool:
-        return bool(re.match(r"^[a-z$_][a-z0-9_$]*$", value, re.IGNORECASE))
+        return is_safe_identifier(value)
 
 
 class DefaultSanitizer(BaseSanitizer):
     def make_safe_property_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_type_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_pascal_case(safe_value)
+        safe_value = to_pascal_case(self.replace_invalid_with_underscore(value))
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_method_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_variable_identifier(self, value: str) -> str:
-        safe_value = self.replace_invalid_with_underscore(value)
-        return to_snake_case(safe_value)
+        safe_value = to_snake_case(self.replace_invalid_with_underscore(value))
+        return to_safe_identifier(safe_value or "_")
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -81,25 +200,21 @@ class DefaultSanitizer(BaseSanitizer):
     def get_safe_member_accessor(self, value: str) -> str:
         if self.is_safe_variable_identifier(value):
             return f".{value}"
-        return f"['{self.make_safe_string_type_literal(value)}']"
+        return f"[{string_literal(value)}]"
 
 
 class PreservingSanitizer(BaseSanitizer):
     def make_safe_method_identifier(self, value: str) -> str:
-        if self.is_safe_variable_identifier(value):
-            return value
-        return f'"{self.make_safe_string_type_literal(value)}"'
+        return to_safe_identifier(value)
 
     def make_safe_property_identifier(self, value: str) -> str:
-        if self.is_safe_variable_identifier(value):
-            return value
-        return f'"{self.make_safe_string_type_literal(value)}"'
+        return to_safe_identifier(value)
 
     def make_safe_type_identifier(self, value: str) -> str:
-        return self.replace_invalid_with_underscore(value)
+        return to_safe_identifier(self.replace_invalid_with_underscore(value))
 
     def make_safe_variable_identifier(self, value: str) -> str:
-        return self.replace_invalid_with_underscore(value)
+        return to_safe_identifier(self.replace_invalid_with_underscore(value))
 
     def make_safe_string_type_literal(self, value: str) -> str:
         return self.escape_quotes(value)
@@ -107,7 +222,7 @@ class PreservingSanitizer(BaseSanitizer):
     def get_safe_member_accessor(self, value: str) -> str:
         if self.is_safe_variable_identifier(value):
             return f".{value}"
-        return f"['{self.remove_enclosing_quotes(value)}']"
+        return f"[{string_literal(value)}]"
 
 
 def get_sanitizer(*, preserve_names: bool = False) -> Sanitizer:
@@ -138,9 +253,26 @@ class IOType(Enum):
     OUTPUT = "output"
 
 
+_PARTS_PATTERN = re.compile(r"UL+|[DU]+(?=UL)|[DU]{2,}|[LD]{2,}|O+|[ULD]")
+
+
 def get_parts(value: str) -> list[str]:
     """Splits value into a list of words, with boundaries at _, and transitions between casing"""
-    return re.findall("[A-Z][a-z]+|[0-9A-Z]+(?=[A-Z][a-z])|[0-9A-Z]{2,}|[a-z0-9]{2,}|[a-zA-Z0-9]", value)
+    classes: list[str] = []
+    for char in value:
+        if char == "_" or not _is_xid_continue(char):
+            classes.append("_")
+        elif char.isupper() or char.istitle():
+            classes.append("U")
+        elif char.islower():
+            classes.append("L")
+        elif char.isdigit():
+            classes.append("D")
+        elif classes and classes[-1] in ("U", "L", "O") and unicodedata.category(char).startswith("M"):
+            classes.append(classes[-1])
+        else:
+            classes.append("O")
+    return [value[m.start() : m.end()] for m in _PARTS_PATTERN.finditer("".join(classes))]
 
 
 def get_class_name(name: str, string_suffix: str = "") -> str:
@@ -150,6 +282,22 @@ def get_class_name(name: str, string_suffix: str = "") -> str:
         suffix = sanitizer.make_safe_type_identifier(string_suffix)
         return f"{base_name}{suffix}"
     return base_name
+
+
+def get_class_name_prefix(name: str) -> str:
+    """Like get_class_name, but may return an empty string (only valid when followed by a suffix)"""
+    prefix = unicodedata.normalize("NFKC", to_pascal_case(_replace_invalid_characters(name, allow_empty=True)))
+    # Keywords (e.g. None) are fine, as they're no longer a keyword once followed by a suffix
+    return f"_{prefix}" if prefix and not prefix[0].isidentifier() else prefix
+
+
+def get_args_class_name(client_method_name: str, sanitizer: Sanitizer) -> str:
+    """Get the name of the dataclass for a method's arguments"""
+    prefix = sanitizer.make_safe_type_identifier(client_method_name)
+    # The underscore added to keywords isn't needed when followed by a suffix
+    if prefix.endswith("_") and _is_reserved_name(prefix[:-1]):
+        prefix = prefix[:-1]
+    return f"{prefix}Args"
 
 
 def get_method_name(name: str, string_suffix: str = "") -> str:
@@ -238,19 +386,18 @@ def get_unique_symbol_by_incrementing(
     """Get a unique symbol by incrementing a number suffix if needed"""
     if sanitizer is None:
         sanitizer = get_sanitizer(preserve_names=False)
-    base_name = sanitizer.make_safe_string_type_literal(base_name)
+    base_name = to_safe_identifier(base_name)
     suffix = 0
     while True:
         suffix_str = str(suffix) if suffix else ""
         symbol = f"{base_name}{suffix_str}"
-        if symbol not in existing_symbols:
+        if is_safe_identifier(symbol) and symbol not in existing_symbols:
             existing_symbols.add(symbol)
             return symbol
         suffix += 1
 
 
 SINGLE_QUOTE = '"'
-TRIPLE_QUOTE = '"""'
 
 
 def lines(block: str) -> DocumentParts:
@@ -265,24 +412,15 @@ def join(delimiter: str, items: Iterable[str]) -> DocumentParts:
 
 
 def string_literal(value: str) -> str:
-    return f'"{value}"'
+    return f'"{escape_string_literal_content(value)}"'
+
+
+def docstring_literal(value: str) -> str:
+    return f'"""{escape_string_literal_content(value)}"""'
 
 
 def docstring(value: str) -> DocumentParts:
-    yield Part.InlineMode
-    yield TRIPLE_QUOTE
-    value_lines = value.splitlines()
-    last_idx = len(value_lines) - 1
-    for idx, line in enumerate(value_lines):
-        if idx == 0 and line.startswith(SINGLE_QUOTE):
-            yield " "
-        yield line
-        if idx == last_idx and line.endswith(SINGLE_QUOTE):
-            yield " "
-        if idx != last_idx:
-            yield Part.NewLine
-    yield TRIPLE_QUOTE
-    yield Part.RestoreLineMode
+    yield docstring_literal(value)
 
 
 def indented(code_block: str, indent_size: int = 4) -> DocumentParts:

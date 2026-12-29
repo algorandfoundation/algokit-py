@@ -44,11 +44,21 @@ jobs:
 
       # Audits every package and dev dependency in the workspace at once.
       # If a vulnerability is found in a dev dependency without an available
-      # fix, it can be temporarily ignored with `--ignore-vuln <id>`.
+      # fix, it can be temporarily ignored with `--ignore-vuln <id>`. Keep the
+      # command in README.md in step.
+      #
+      # Ignored:
+      # - CVE-2026-144963, CVE-2026-144966 (docutils): fixed in 0.23.1, but the
+      #   first Sphinx to allow it (9.2) needs Python 3.13, and the workspace
+      #   supports 3.11. They affect docutils' LaTeX and HTML writers given
+      #   untrusted reStructuredText. Docutils is only used to build our own API
+      #   docs, with the markdown builder. Remove once Sphinx 9.2 can be used.
       - name: Audit with pip-audit
         run: |
           uv sync --all-packages
-          uv run --no-sync pip-audit
+          uv run --no-sync pip-audit \
+            --ignore-vuln CVE-2026-144963 \
+            --ignore-vuln CVE-2026-144966
 
   check:
     name: Check ${{ matrix.package }} (Python ${{ matrix.python }})

@@ -26,7 +26,7 @@ def _generate_method_args_type(context: GeneratorContext, method: ContractMethod
 
     arg_types = [arg.python_type for arg in method.abi.args]
     tuple_type = f"tuple[{', '.join(arg_types)}]"
-    args_type = f"{tuple_type} | {context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args"
+    args_type = f"{tuple_type} | {utils.get_args_class_name(method.abi.client_method_name, context.sanitizer)}"
 
     if all(arg.has_default for arg in method.abi.args):
         args_type = f"{args_type} | None = None"
@@ -68,17 +68,19 @@ def _generate_abi_method(context: GeneratorContext, method: ContractMethod, oper
         method.abi.client_method_name, args_type, include_compilation_params=operation == "create"
     )
     method_sig = method.abi.method.get_signature()
+    method_sig_literal = utils.string_literal(method_sig)
+    method_docstring = utils.docstring_literal(f"Creates a new instance using the {method_sig} ABI method")
 
     yield Part.IncIndent
     yield utils.indented(f"""
 {method_params} -> algokit_utils.App{operation.title()}{"MethodCall" if method.abi else ""}Params:
-    \"\"\"Creates a new instance using the {method_sig} ABI method\"\"\"
+    {method_docstring}
     params = params or algokit_utils.CommonAppCallCreateParams()
     return self.app_factory.params.{operation}(
         algokit_utils.AppFactoryCreateMethodCallParams(
             **{{
             **dataclasses.asdict(params),
-            "method": "{method_sig}",
+            "method": {method_sig_literal},
             "args": {"_parse_abi_args(args)" if args_type != "None" else "None"},
             }}
         ),
@@ -102,21 +104,24 @@ def _generate_abi_send_method(method: ContractMethod, context: GeneratorContext)
     if len(create_methods) > 1:
         signature = method.abi.method.get_signature()
         cleaned_sig = signature.replace("[]", "").replace(",", "_")
-        method_name = utils.to_snake_case(cleaned_sig.replace("(", "_").replace(")", "_"))
+        method_name = utils.to_safe_identifier(utils.to_snake_case(cleaned_sig.replace("(", "_").replace(")", "_")))
 
     method_params = _generate_method_params(
         method_name, args_type, include_send_params=True, include_compilation_params=True
     )
+    method_sig = method.abi.method.get_signature()
+    method_sig_literal = utils.string_literal(method_sig)
+    method_docstring = utils.docstring_literal(f"Creates and sends a transaction using the {method_sig} ABI method")
 
     yield utils.indented(f"""
     {method_params} -> tuple[{context.contract_name}Client, algokit_utils.AppFactoryCreateMethodCallResult[{return_type}]]:
-        \"\"\"Creates and sends a transaction using the {method.abi.method.get_signature()} ABI method\"\"\"
+        {method_docstring}
         params = params or algokit_utils.CommonAppCallCreateParams()
         client, result = self.app_factory.send.create(
             algokit_utils.AppFactoryCreateMethodCallParams(
                 **{{
                 **dataclasses.asdict(params),
-                "method": "{method.abi.method.get_signature()}",
+                "method": {method_sig_literal},
                 "args": {"_parse_abi_args(args)" if args_type != "None" else "None"},
                 }}
             ),
@@ -259,7 +264,7 @@ def _generate_abi_params_class(
     args_dataclasses = []
     for method in abi_methods:
         if method.abi and method.abi.args:
-            args_dataclasses.append(f"{context.sanitizer.make_safe_type_identifier(method.abi.client_method_name)}Args")
+            args_dataclasses.append(utils.get_args_class_name(method.abi.client_method_name, context.sanitizer))
 
     # Get unique on_complete values
     on_completes = {
