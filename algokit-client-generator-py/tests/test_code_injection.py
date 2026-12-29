@@ -413,7 +413,14 @@ def test_docstring_literal_round_trips(value: str) -> None:
         ("1abc", "_1abc"),
         ("a b-c", "a_b_c"),
         (f"x\n{MARKER}()", f"x_{MARKER}_"),
-        ("caf\u00e9", "caf_"),
+        ("caf\u00e9", "caf\u00e9"),
+        ("cafe\u0301", "caf\u00e9"),  # NFD -> NFKC
+        ("\u212a", "K"),  # Kelvin sign -> NFKC "K"
+        ("\ufb01", "fi"),  # ligature -> NFKC "fi"
+        ("\uff43\uff4c\uff41\uff53\uff53", "class_"),  # fullwidth keyword -> NFKC + underscore
+        ("\u0301abc", "_\u0301abc"),  # leading XID_Continue (not XID_Start)
+        ("\u00b2", "_2"),  # superscript 2 -> NFKC "2" -> prefixed with underscore
+        ("变量", "变量"),
         ("___", "___"),
     ],
 )
@@ -423,7 +430,7 @@ def test_to_safe_identifier(value: str, expected: str) -> None:
     assert is_safe_identifier(result)
 
 
-@pytest.mark.parametrize("value", ["", "!!!", " ", "\u212a"])  # Kelvin sign, which matches [a-z] when case-insensitive
+@pytest.mark.parametrize("value", ["", "!!!", " ", "\U0001f600"])
 def test_to_safe_identifier_rejects_names_without_usable_characters(value: str) -> None:
     with pytest.raises(ValueError, match="has no characters that can be used in an identifier"):
         to_safe_identifier(value)

@@ -1,5 +1,6 @@
 import keyword
 import re
+import unicodedata
 from collections.abc import Collection, Iterable
 from enum import Enum
 from typing import TYPE_CHECKING, Protocol
@@ -54,31 +55,56 @@ def _is_reserved_name(value: str) -> bool:
     return keyword.iskeyword(value) or value == "__debug__"
 
 
+def _is_xid_continue(char: str) -> bool:
+    """Check if a single character is XID_Continue (compatible with Python <3.15)."""
+    return f"_{char}".isidentifier()
+
+
 def is_safe_identifier(value: str) -> bool:
-    """Return True if value is an ASCII Python identifier that is not a keyword or reserved name."""
-    return isinstance(value, str) and value.isascii() and value.isidentifier() and not _is_reserved_name(value)
+    """Return True if value is an NFKC-normalized Python identifier that is not a keyword or reserved name."""
+    return (
+        isinstance(value, str)
+        and value.isidentifier()
+        and unicodedata.normalize("NFKC", value) == value
+        and not _is_reserved_name(value)
+    )
 
 
-def _replace_invalid_characters(value: str) -> str:
-    """Replace each run of characters that can't be used in an identifier with an underscore"""
-    if not re.search(r"[A-Za-z0-9_]", value):
+def _replace_invalid_characters(value: str, *, allow_empty: bool = False) -> str:
+    """NFKC-normalize value and replace each run of non-XID_Continue characters with an underscore."""
+    normalized = unicodedata.normalize("NFKC", value)
+    parts: list[str] = []
+    has_usable = False
+    in_invalid = False
+    for char in normalized:
+        if _is_xid_continue(char):
+            has_usable = True
+            in_invalid = False
+            parts.append(char)
+        elif not in_invalid:
+            in_invalid = True
+            parts.append("_")
+    if not has_usable:
+        if allow_empty:
+            return ""
         raise ValueError(f"Invalid app spec: name {value!r} has no characters that can be used in an identifier")
-    return re.sub(r"[^A-Za-z0-9_]+", "_", value)
+    return "".join(parts)
 
 
 def to_safe_identifier(value: str) -> str:
     """Make a string safe to emit as a Python identifier in generated code.
 
-    Valid identifiers are returned unchanged. Other characters are replaced with
-    underscores, a leading digit is prefixed with an underscore, and keywords
-    (and __debug__) get an underscore suffix. Names without any usable characters
-    are rejected.
+    Valid NFKC-normalized identifiers are returned unchanged. Otherwise, the
+    string is NFKC-normalized, non-XID_Continue characters are replaced with
+    underscores, a leading non-XID_Start character is prefixed with an
+    underscore, and keywords (and __debug__) get an underscore suffix. Names
+    without any usable characters are rejected.
     """
     if is_safe_identifier(value):
         return value
 
     safe_value = _replace_invalid_characters(str(value))
-    if safe_value[0].isdigit():
+    if not safe_value[0].isidentifier():
         safe_value = f"_{safe_value}"
     if _is_reserved_name(safe_value):
         safe_value = f"{safe_value}_"
@@ -227,9 +253,26 @@ class IOType(Enum):
     OUTPUT = "output"
 
 
+_PARTS_PATTERN = re.compile(r"UL+|[DU]+(?=UL)|[DU]{2,}|[LD]{2,}|O+|[ULD]")
+
+
 def get_parts(value: str) -> list[str]:
     """Splits value into a list of words, with boundaries at _, and transitions between casing"""
-    return re.findall("[A-Z][a-z]+|[0-9A-Z]+(?=[A-Z][a-z])|[0-9A-Z]{2,}|[a-z0-9]{2,}|[a-zA-Z0-9]", value)
+    classes: list[str] = []
+    for char in value:
+        if char == "_" or not _is_xid_continue(char):
+            classes.append("_")
+        elif char.isupper() or char.istitle():
+            classes.append("U")
+        elif char.islower():
+            classes.append("L")
+        elif char.isdigit():
+            classes.append("D")
+        elif classes and classes[-1] in ("U", "L", "O") and unicodedata.category(char).startswith("M"):
+            classes.append(classes[-1])
+        else:
+            classes.append("O")
+    return [value[m.start() : m.end()] for m in _PARTS_PATTERN.finditer("".join(classes))]
 
 
 def get_class_name(name: str, string_suffix: str = "") -> str:
@@ -243,9 +286,9 @@ def get_class_name(name: str, string_suffix: str = "") -> str:
 
 def get_class_name_prefix(name: str) -> str:
     """Like get_class_name, but may return an empty string (only valid when followed by a suffix)"""
-    prefix = to_pascal_case(re.sub(r"[^A-Za-z0-9_]+", "_", name))
+    prefix = unicodedata.normalize("NFKC", to_pascal_case(_replace_invalid_characters(name, allow_empty=True)))
     # Keywords (e.g. None) are fine, as they're no longer a keyword once followed by a suffix
-    return f"_{prefix}" if prefix[:1].isdigit() else prefix
+    return f"_{prefix}" if prefix and not prefix[0].isidentifier() else prefix
 
 
 def get_args_class_name(client_method_name: str, sanitizer: Sanitizer) -> str:

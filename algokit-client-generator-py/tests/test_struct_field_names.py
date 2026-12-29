@@ -177,10 +177,62 @@ def test_renamed_fields_round_trip_when_encoding(module: Any) -> None:  # noqa: 
         (["a b", "a_b"], ["a_b1", "a_b"]),
         (["a_b", "a b", "a-b"], ["a_b", "a_b1", "a_b2"]),
         (["from", "from_"], ["from_1", "from_"]),
+        (["\ufb01", "fi"], ["fi1", "fi"]),
+        (["cafe\u0301", "caf\u00e9"], ["caf\u00e91", "caf\u00e9"]),
     ],
 )
 def test_get_safe_field_names(names: list[str], expected: list[str]) -> None:
     assert get_safe_field_names(names) == expected
+
+
+@pytest.mark.parametrize("preserve_names", [False, True])
+def test_unicode_identifiers_in_generated_client(
+    import_generated: Callable[[str], Any],
+    preserve_names: bool,  # noqa: FBT001
+) -> None:
+    spec = {
+        "arcs": [],
+        "name": "caféApp",
+        "structs": {
+            "caféStruct": [
+                {"name": "caf\u00e9", "type": "uint64"},
+                {"name": "cafe\u0301", "type": "string"},
+                {"name": "变量", "type": "uint64"},
+            ]
+        },
+        "methods": [
+            {
+                "name": "getCafé",
+                "args": [{"name": "caféArg", "type": "(uint64,string,uint64)", "struct": "caféStruct"}],
+                "returns": {"type": "(uint64,string,uint64)", "struct": "caféStruct"},
+                "actions": {"create": [], "call": ["NoOp"]},
+            }
+        ],
+        "state": {
+            "schema": {"global": {"ints": 2, "bytes": 0}, "local": {"ints": 0, "bytes": 0}},
+            "keys": {
+                "global": {
+                    "caf\u00e9": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "YQ=="},
+                    "cafe\u0301": {"keyType": "AVMString", "valueType": "AVMUint64", "key": "Yg=="},
+                },
+                "local": {},
+                "box": {},
+            },
+            "maps": {"global": {}, "local": {}, "box": {}},
+        },
+        "bareActions": {"create": ["NoOp"], "call": []},
+    }
+    app_spec = algokit_utils.Arc56Contract.from_json(json.dumps(spec))
+    module = import_generated(render(generate(GeneratorContext(app_spec, preserve_names=preserve_names))))
+    assert hasattr(module, "CaféAppClient")
+    # Non-NFKC state key falls back to functional TypedDict, preserving both exact keys
+    assert set(module.GlobalStateValue.__annotations__) == {"caf\u00e9", "cafe\u0301"}
+    # Struct fields: NFC "café" keeps its name, NFD "cafe\u0301" is disambiguated and mapped via metadata
+    struct_cls = module.CaféStruct
+    fields = {f.name: f.metadata.get("arc56_name") for f in dataclasses.fields(struct_cls)}
+    assert fields == {"caf\u00e9": None, "caf\u00e91": "cafe\u0301", "变量": None}
+    decoded = module._init_dataclass(struct_cls, {"caf\u00e9": 1, "cafe\u0301": "nfd", "变量": 2})
+    assert decoded == struct_cls(café=1, café1="nfd", 变量=2)
 
 
 def test_struct_class_name_collisions_are_resolved_deterministically() -> None:
