@@ -688,12 +688,12 @@ def new_group(self) -> "{context.contract_name}Composer":
 """)
 
 
-def _get_field_struct(context: GeneratorContext, field: ABIStructField) -> ABIStruct:
-    """Get the struct for a nested struct field"""
+def _get_field_struct(context: GeneratorContext, field: ABIStructField) -> ABIStruct | None:
+    """Get the struct for a field, or None if the field is not a struct"""
     if isinstance(field.abi_type, ABIStruct):
         return field.abi_type
     # Structs referenced by name are looked up by their ARC-56 name (not their generated class name)
-    return context.structs[field.abi_type]
+    return context.structs.get(field.abi_type)
 
 
 def _get_all_struct_definitions(context: GeneratorContext) -> list[ABIStruct]:
@@ -738,8 +738,9 @@ def generate_structs(context: GeneratorContext) -> DocumentParts:
         # First generate any nested struct classes, as they're referenced by this struct's fields. This can't recurse
         # infinitely, as circular references are rejected when loading the structs
         for field in struct.fields:
-            if field.is_nested:
-                yield from generate_struct(_get_field_struct(context, field))
+            field_struct = _get_field_struct(context, field)
+            if field_struct is not None:
+                yield from generate_struct(field_struct)
 
         generated_structs.add(struct.struct_class_name)
         yield Part.Gap1
